@@ -73,8 +73,8 @@ class Game {
       redlineWarning: false,
     };
     this.auxFlywheels = [
-      { xOffset: -0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: -0.9, rpm: 0, color: '#22e6ff', direction: -1 },
-      { xOffset: 0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: 0.9, rpm: 0, color: '#ff3cac', direction: 1 },
+      { xOffset: -0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: 0, rpm: 0, color: '#22e6ff', direction: -1, gearRatio: 1.25, label: 'AUX-L' },
+      { xOffset: 0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: 0, rpm: 0, color: '#ff3cac', direction: 1, gearRatio: 0.85, label: 'AUX-R' },
     ];
     this.keys = {
       left: false,
@@ -312,8 +312,8 @@ class Game {
       redlineWarning: false,
     };
     this.auxFlywheels = [
-      { xOffset: -0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: -0.9, rpm: 0, color: '#22e6ff', direction: -1 },
-      { xOffset: 0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: 0.9, rpm: 0, color: '#ff3cac', direction: 1 },
+      { xOffset: -0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: 0, rpm: 0, color: '#22e6ff', direction: -1, gearRatio: 1.25, label: 'AUX-L' },
+      { xOffset: 0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: 0, rpm: 0, color: '#ff3cac', direction: 1, gearRatio: 0.85, label: 'AUX-R' },
     ];
     this.keys = {
       left: false,
@@ -389,14 +389,13 @@ class Game {
     this.flywheel.rpm = Math.min(CONFIG.safeMaxRpm, Math.max(12, Math.round(20 + this.flywheel.angularVelocity * 42)));
     this.flywheel.redlineWarning = this.flywheel.rpm >= CONFIG.redlineRpm * 0.85;
 
-    // Update auxiliary counter-rotating flywheels linked to the main flywheel
-    for (let i = 0; i < this.auxFlywheels.length; i++) {
-      const aux = this.auxFlywheels[i];
-      const auxWave = Math.sin(this.elapsedTime * 1.5 + i * 1.7) * 0.18;
-      const auxTarget = Math.min(maxSafeVel, this.flywheel.angularVelocity * 0.92 + Math.abs(auxWave));
-      aux.angularVelocity += (auxTarget - aux.angularVelocity) * Math.min(1, dt * 4);
-      aux.angle += aux.angularVelocity * aux.direction * dt;
-      aux.rpm = Math.min(CONFIG.safeMaxRpm, Math.max(10, Math.round(18 + aux.angularVelocity * 40)));
+    // Synchronized gear-ratio propagation from central master flywheel to connected aux flywheels
+    for (const aux of this.auxFlywheels) {
+      const coupledVel = this.flywheel.angularVelocity * aux.gearRatio;
+      const maxAuxVel = (CONFIG.safeMaxRpm - 18) / 40;
+      aux.angularVelocity = Math.min(maxAuxVel, coupledVel);
+      aux.angle = this.flywheel.angle * aux.gearRatio * aux.direction;
+      aux.rpm = Math.min(CONFIG.safeMaxRpm, Math.max(8, Math.round(aux.angularVelocity * 42 + 20)));
     }
 
     // Rotate symmetry-shard mechanisms
@@ -876,18 +875,26 @@ class Game {
       const r = baseR;
 
       ctx.save();
-      ctx.translate(fx, fy);
-
-      // Subtle connecting beam to central flywheel
-      ctx.restore();
-      ctx.save();
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(fx, fy);
       ctx.strokeStyle = aux.color;
-      ctx.globalAlpha = 0.22;
-      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -this.flywheel.angle * 18 * aux.direction;
       ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Traveling sync bead along the coupling shaft
+      const syncT = (Math.abs(this.flywheel.angle * 0.25) % 1);
+      const bx = cx + (fx - cx) * syncT;
+      const by = cy + (fy - cy) * syncT;
+      ctx.beginPath();
+      ctx.arc(bx, by, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.9;
+      ctx.fill();
       ctx.restore();
 
       ctx.save();
@@ -934,16 +941,20 @@ class Game {
 
       ctx.restore();
 
-      // Rotation speed readout
+      // Rotation speed & gear ratio readout
       ctx.save();
       ctx.fillStyle = '#f8f7ff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = `700 ${Math.max(9, Math.round(r * 0.34))}px system-ui, sans-serif`;
       ctx.fillText(`${aux.rpm}`, fx, fy - 2);
-      ctx.fillStyle = 'rgba(220, 230, 255, 0.7)';
-      ctx.font = `600 ${Math.max(7, Math.round(r * 0.2))}px system-ui, sans-serif`;
-      ctx.fillText('RPM', fx, fy + r * 0.32);
+      ctx.fillStyle = 'rgba(220, 230, 255, 0.72)';
+      ctx.font = `600 ${Math.max(7, Math.round(r * 0.19))}px system-ui, sans-serif`;
+      ctx.fillText('RPM', fx, fy + r * 0.3);
+      ctx.fillStyle = aux.color;
+      ctx.font = `700 ${Math.max(8, Math.round(r * 0.22))}px system-ui, sans-serif`;
+      const ratioSign = aux.direction > 0 ? '+' : '−';
+      ctx.fillText(`${ratioSign}${aux.gearRatio.toFixed(2)}×`, fx, fy + r + 14);
       ctx.restore();
     }
   }
