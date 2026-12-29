@@ -62,6 +62,8 @@ class Game {
     this.particles = [];
     this.platforms = [];
     this.shards = [];
+    this.controlNodes = [];
+    this.selectedNodeIndex = 0;
     this.flywheel = {
       angle: 0,
       angularVelocity: 0.75,
@@ -136,12 +138,38 @@ class Game {
       }
       if (code === 'KeyA' || code === 'ArrowLeft') this.keys.left = isDown;
       if (code === 'KeyD' || code === 'ArrowRight') this.keys.right = isDown;
-      if (code === 'KeyW' || code === 'ArrowUp' || code === 'Space') this.keys.up = isDown;
+      if (code === 'KeyW' || code === 'ArrowUp') this.keys.up = isDown;
       if (code === 'KeyS' || code === 'ArrowDown') this.keys.down = isDown;
+
+      if (code === 'Space' && isDown && !event.repeat && this.state === 'playing') {
+        this.activateControlNode(this.selectedNodeIndex);
+        this.selectedNodeIndex = (this.selectedNodeIndex + 1) % this.controlNodes.length;
+      }
     };
 
     window.addEventListener('keydown', (e) => updateKey(e.code, true, e));
     window.addEventListener('keyup', (e) => updateKey(e.code, false, e));
+
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.state !== 'playing') return;
+      const rect = this.canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const minDim = Math.min(this.width, this.height);
+      const cx = this.width / 2;
+      const cy = this.height / 2;
+      const hitRadius = Math.max(24, minDim * 0.048);
+
+      for (let i = 0; i < this.controlNodes.length; i++) {
+        const node = this.controlNodes[i];
+        const nx = cx + Math.cos(node.angle) * (minDim * node.dist);
+        const ny = cy + Math.sin(node.angle) * (minDim * node.dist);
+        if (Math.hypot(mx - nx, my - ny) <= hitRadius) {
+          this.activateControlNode(i);
+          return;
+        }
+      }
+    });
     window.addEventListener('blur', () => {
       this.keys.left = false;
       this.keys.right = false;
@@ -192,6 +220,34 @@ class Game {
         cooldown: 0,
       });
     }
+
+    // Symmetry-shard tachometer control nodes connected to the flywheel
+    this.controlNodes = [
+      { id: 0, label: 'N1', angle: -Math.PI * 0.78, dist: 0.27, color: '#22e6ff', level: 1, active: true, pulse: 0 },
+      { id: 1, label: 'N2', angle: -Math.PI * 0.22, dist: 0.27, color: '#ff3cac', level: 1, active: true, pulse: 0 },
+      { id: 2, label: 'N3', angle: Math.PI * 0.78, dist: 0.27, color: '#2ef5a8', level: 0, active: false, pulse: 0 },
+      { id: 3, label: 'N4', angle: Math.PI * 0.22, dist: 0.27, color: '#ffbe3b', level: 0, active: false, pulse: 0 },
+    ];
+    this.selectedNodeIndex = 0;
+  }
+
+  activateControlNode(index) {
+    const node = this.controlNodes[index];
+    if (!node) return;
+    this.selectedNodeIndex = index;
+
+    // Cycle tuning level 0 -> 1 -> 2 -> 3 -> 0
+    node.level = (node.level + 1) % 4;
+    node.active = node.level > 0;
+    node.pulse = 1;
+
+    const minDim = Math.min(this.width, this.height);
+    const cx = this.width / 2;
+    const cy = this.height / 2;
+    const nx = cx + Math.cos(node.angle) * (minDim * node.dist);
+    const ny = cy + Math.sin(node.angle) * (minDim * node.dist);
+
+    this.spawnBurst(nx, ny, node.color, node.active ? 10 : 6);
   }
 
   bindUI() {
@@ -240,6 +296,8 @@ class Game {
     this.particles = [];
     this.platforms = [];
     this.shards = [];
+    this.controlNodes = [];
+    this.selectedNodeIndex = 0;
     this.flywheel = {
       angle: 0,
       angularVelocity: 0.75,
@@ -301,10 +359,16 @@ class Game {
       p.angle += p.speed * dt;
     }
 
-    // Smoothly animate flywheel & RPM indicator
-    this.flywheel.angularVelocity = 0.75 + Math.sin(this.elapsedTime * 0.8) * 0.4;
+    // Smoothly animate flywheel & RPM driven by active tachometer control nodes
+    let totalNodePower = 0;
+    for (const node of this.controlNodes) {
+      totalNodePower += node.level;
+      if (node.pulse > 0) node.pulse = Math.max(0, node.pulse - dt * 2.2);
+    }
+    const targetVel = 0.35 + totalNodePower * 0.28 + Math.sin(this.elapsedTime * 0.8) * 0.1;
+    this.flywheel.angularVelocity += (targetVel - this.flywheel.angularVelocity) * Math.min(1, dt * 4);
     this.flywheel.angle += this.flywheel.angularVelocity * dt;
-    this.flywheel.rpm = Math.round(45 + (this.flywheel.angularVelocity + 0.5) * 38);
+    this.flywheel.rpm = Math.round(25 + this.flywheel.angularVelocity * 42);
 
     // Rotate symmetry-shard mechanisms
     for (const shard of this.shards) {
@@ -1013,8 +1077,96 @@ class Game {
     ctx.restore();
   }
 
+  drawControlNodes(cx, cy, minDim) {
+    const ctx = this.ctx;
+    const nodeR = Math.max(16, minDim * 0.032);
+
+    ctx.save();
+    for (let i = 0; i < this.controlNodes.length; i++) {
+      const node = this.controlNodes[i];
+      const nx = cx + Math.cos(node.angle) * (minDim * node.dist);
+      const ny = cy + Math.sin(node.angle) * (minDim * node.dist);
+      const isSelected = i === this.selectedNodeIndex;
+
+      // Conduit line connecting control node to central flywheel
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(nx, ny);
+      ctx.strokeStyle = node.active ? node.color : 'rgba(255, 255, 255, 0.2)';
+      ctx.globalAlpha = node.active ? 0.55 + node.pulse * 0.45 : 0.3;
+      ctx.lineWidth = node.active ? 2 + node.level * 1.1 : 1.6;
+      if (this.highGlow && node.active) {
+        ctx.shadowColor = node.color;
+        ctx.shadowBlur = 12;
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Traveling energy pulse along active conduit
+      if (node.active) {
+        const travel = (this.elapsedTime * (0.4 + node.level * 0.25) + i * 0.25) % 1;
+        const px = nx + (cx - nx) * travel;
+        const py = ny + (cy - ny) * travel;
+        ctx.beginPath();
+        ctx.arc(px, py, 3.5 + node.level * 0.6, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.9;
+        ctx.fill();
+      }
+
+      // Node outer selection halo
+      ctx.globalAlpha = 1;
+      if (isSelected) {
+        ctx.beginPath();
+        ctx.arc(nx, ny, nodeR + 6 + Math.sin(this.elapsedTime * 5) * 2, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Node body
+      ctx.beginPath();
+      ctx.arc(nx, ny, nodeR + node.pulse * 5, 0, Math.PI * 2);
+      ctx.fillStyle = node.active ? 'rgba(18, 12, 38, 0.9)' : 'rgba(12, 9, 24, 0.72)';
+      if (this.highGlow && node.active) {
+        ctx.shadowColor = node.color;
+        ctx.shadowBlur = 18;
+      }
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = node.active ? node.color : 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      // Tuning level arc (1..3 segments)
+      for (let s = 0; s < node.level; s++) {
+        const startA = -Math.PI / 2 + (s * Math.PI * 2) / 3 + 0.14;
+        const endA = startA + (Math.PI * 2) / 3 - 0.28;
+        ctx.beginPath();
+        ctx.arc(nx, ny, nodeR - 4, startA, endA);
+        ctx.strokeStyle = node.color;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      // Node label & level readout
+      ctx.fillStyle = node.active ? '#f8f7ff' : 'rgba(220, 220, 245, 0.6)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${Math.max(10, Math.round(nodeR * 0.56))}px system-ui, sans-serif`;
+      ctx.fillText(node.label, nx, ny - 3);
+      ctx.font = `600 ${Math.max(8, Math.round(nodeR * 0.4))}px system-ui, sans-serif`;
+      ctx.fillText(`L${node.level}`, nx, ny + nodeR * 0.42);
+    }
+    ctx.restore();
+  }
+
   drawEnvironment(cx, cy, minDim) {
     this.drawDecorativeTracery(cx, cy, minDim * 0.46);
+    this.drawControlNodes(cx, cy, minDim);
     this.drawSymmetryShards(cx, cy, minDim);
     this.drawFlywheel(cx, cy, minDim * 0.46);
     this.drawPlatforms();
