@@ -49,6 +49,13 @@ class Game {
       angularVelocity: 0.75,
       rpm: 0,
     };
+    this.keys = {
+      left: false,
+      right: false,
+      up: false,
+      down: false,
+    };
+    this.player = null;
 
     this.ui = {
       mainMenu: document.getElementById('main-menu'),
@@ -74,12 +81,52 @@ class Game {
     this.handleResize();
     this.initParticles();
     this.initEnvironment();
+    this.initPlayer();
     this.bindUI();
+    this.bindControls();
     this.setScreen('menu');
 
     window.addEventListener('resize', this.handleResize);
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  initPlayer() {
+    this.player = {
+      x: 0.5,        // normalized X (0..1)
+      y: 0.78,       // normalized Y (feet position, 0..1)
+      vx: 0,         // normalized units/sec
+      vy: 0,         // normalized units/sec
+      radius: 0.028, // scaled relative to minDim
+      facing: 1,     // 1 = right, -1 = left
+      onGround: false,
+      dropTimer: 0,
+      animTime: 0,
+      squashX: 1,
+      squashY: 1,
+      trail: [],
+    };
+  }
+
+  bindControls() {
+    const updateKey = (code, isDown, event) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+        event.preventDefault();
+      }
+      if (code === 'KeyA' || code === 'ArrowLeft') this.keys.left = isDown;
+      if (code === 'KeyD' || code === 'ArrowRight') this.keys.right = isDown;
+      if (code === 'KeyW' || code === 'ArrowUp' || code === 'Space') this.keys.up = isDown;
+      if (code === 'KeyS' || code === 'ArrowDown') this.keys.down = isDown;
+    };
+
+    window.addEventListener('keydown', (e) => updateKey(e.code, true, e));
+    window.addEventListener('keyup', (e) => updateKey(e.code, false, e));
+    window.addEventListener('blur', () => {
+      this.keys.left = false;
+      this.keys.right = false;
+      this.keys.up = false;
+      this.keys.down = false;
+    });
   }
 
   initEnvironment() {
@@ -175,6 +222,13 @@ class Game {
       angularVelocity: 0.75,
       rpm: 0,
     };
+    this.keys = {
+      left: false,
+      right: false,
+      up: false,
+      down: false,
+    };
+    this.player = null;
     for (let i = 0; i < CONFIG.particleCount; i++) {
       this.particles.push({
         angle: Math.random() * Math.PI * 2,
@@ -233,6 +287,113 @@ class Game {
     for (const shard of this.shards) {
       shard.baseAngle += shard.speed * dt;
     }
+
+    if (this.state === 'playing' && this.player) {
+      this.updatePlayer(dt);
+    }
+  }
+
+  updatePlayer(dt) {
+    const p = this.player;
+    const prevY = p.y;
+
+    const moveAccel = 2.6;
+    const maxSpeed = 0.44;
+    const friction = p.onGround ? 10 : 3.2;
+    const gravity = 2.05;
+    const jumpImpulse = -0.92;
+
+    // Horizontal movement with smooth acceleration
+    let moveDir = 0;
+    if (this.keys.left) moveDir -= 1;
+    if (this.keys.right) moveDir += 1;
+
+    if (moveDir !== 0) {
+      p.vx += moveDir * moveAccel * dt;
+      p.facing = moveDir;
+    } else {
+      p.vx -= p.vx * Math.min(1, friction * dt);
+      if (Math.abs(p.vx) < 0.005) p.vx = 0;
+    }
+
+    p.vx = Math.max(-maxSpeed, Math.min(maxSpeed, p.vx));
+
+    // Drop through one-way platforms with S / Down
+    if (this.keys.down && p.onGround && p.y < 0.88) {
+      p.dropTimer = 0.18;
+      p.onGround = false;
+      p.vy = Math.max(p.vy, 0.16);
+    }
+    if (p.dropTimer > 0) p.dropTimer = Math.max(0, p.dropTimer - dt);
+
+    // Jump with W / Up / Space
+    if (this.keys.up && p.onGround) {
+      p.vy = jumpImpulse;
+      p.onGround = false;
+      p.squashX = 0.78;
+      p.squashY = 1.28;
+    }
+
+    // Gravity
+    p.vy += gravity * dt;
+    if (this.keys.down && !p.onGround) {
+      p.vy += gravity * 0.6 * dt;
+    }
+
+    // Apply velocity
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Keep inside horizontal arena bounds
+    const margin = 0.05;
+    if (p.x < margin) {
+      p.x = margin;
+      p.vx = 0;
+    } else if (p.x > 1 - margin) {
+      p.x = 1 - margin;
+      p.vx = 0;
+    }
+
+    // Platform collision (one-way from above)
+    const wasOnGround = p.onGround;
+    p.onGround = false;
+    if (p.vy >= 0 && p.dropTimer <= 0) {
+      for (const plat of this.platforms) {
+        const halfW = plat.w / 2;
+        const topY = plat.y - plat.h / 2;
+        const withinX = p.x >= plat.x - halfW - 0.012 && p.x <= plat.x + halfW + 0.012;
+        if (withinX && prevY <= topY + 0.018 && p.y >= topY) {
+          p.y = topY;
+          p.vy = 0;
+          p.onGround = true;
+          break;
+        }
+      }
+    }
+
+    // Floor safety boundary
+    const floorY = 0.94;
+    if (p.y >= floorY) {
+      p.y = floorY;
+      p.vy = 0;
+      p.onGround = true;
+    }
+
+    // Landing squash-and-stretch feedback
+    if (!wasOnGround && p.onGround) {
+      p.squashX = 1.26;
+      p.squashY = 0.78;
+    }
+    p.squashX += (1 - p.squashX) * Math.min(1, 14 * dt);
+    p.squashY += (1 - p.squashY) * Math.min(1, 14 * dt);
+
+    // Animation phase
+    const speedRatio = Math.min(1, Math.abs(p.vx) / maxSpeed);
+    p.animTime += dt * (p.onGround ? 3 + speedRatio * 10 : 5);
+
+    // Motion trail
+    p.trail.unshift({ x: p.x, y: p.y });
+    if (p.trail.length > 10) p.trail.pop();
   }
 
   drawStainedGlassRose(cx, cy, maxRadius) {
@@ -625,11 +786,118 @@ class Game {
     ctx.restore();
   }
 
+  drawPlayer(minDim) {
+    if (!this.player) return;
+    const ctx = this.ctx;
+    const p = this.player;
+    const r = Math.max(12, minDim * p.radius);
+    const px = p.x * this.width;
+    const py = p.y * this.height;
+    const bob = p.onGround ? Math.sin(p.animTime) * (Math.abs(p.vx) > 0.02 ? 3 : 1.5) : 0;
+
+    ctx.save();
+
+    // Glowing prism trail
+    for (let i = 1; i < p.trail.length; i++) {
+      const pt = p.trail[i];
+      const alpha = (1 - i / p.trail.length) * (this.highGlow ? 0.35 : 0.18);
+      ctx.beginPath();
+      ctx.arc(pt.x * this.width, pt.y * this.height - r * 0.9, r * (0.55 - i * 0.035), 0, Math.PI * 2);
+      ctx.fillStyle = STAINED_GLASS_PALETTE[i % STAINED_GLASS_PALETTE.length];
+      ctx.globalAlpha = alpha;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Ground contact shadow
+    if (p.onGround) {
+      ctx.beginPath();
+      ctx.ellipse(px, py + 2, r * 0.95, r * 0.28, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.fill();
+    }
+
+    ctx.translate(px, py + bob);
+    ctx.scale(p.facing * p.squashX, p.squashY);
+
+    // Flowing prism cape / scarf
+    const sway = Math.sin(p.animTime * 1.4) * 5;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.2, -r * 1.35);
+    ctx.quadraticCurveTo(-r * 1.25, -r * 1.0 + sway, -r * 1.45, -r * 0.35 + sway * 1.4);
+    ctx.lineTo(-r * 0.55, -r * 0.65);
+    ctx.closePath();
+    ctx.fillStyle = '#ff3cac';
+    if (this.highGlow) {
+      ctx.shadowColor = '#ff3cac';
+      ctx.shadowBlur = 14;
+    }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Stained-glass diamond torso
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.6);
+    ctx.lineTo(r * 0.72, -r * 0.92);
+    ctx.lineTo(0, -r * 0.15);
+    ctx.lineTo(-r * 0.72, -r * 0.92);
+    ctx.closePath();
+    const bodyGrad = ctx.createLinearGradient(-r, -r * 1.6, r, -r * 0.15);
+    bodyGrad.addColorStop(0, '#22e6ff');
+    bodyGrad.addColorStop(0.5, '#ffbe3b');
+    bodyGrad.addColorStop(1, '#ff3cac');
+    ctx.fillStyle = bodyGrad;
+    if (this.highGlow) {
+      ctx.shadowColor = '#22e6ff';
+      ctx.shadowBlur = 16;
+    }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#090616';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Head orb
+    ctx.beginPath();
+    ctx.arc(0, -r * 1.92, r * 0.46, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8f7ff';
+    if (this.highGlow) {
+      ctx.shadowColor = '#22e6ff';
+      ctx.shadowBlur = 14;
+    }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#090616';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Glowing visor eye
+    ctx.beginPath();
+    ctx.roundRect(r * 0.04, -r * 2.04, r * 0.34, r * 0.2, 4);
+    ctx.fillStyle = '#22e6ff';
+    ctx.fill();
+
+    // Animated legs
+    const stride = p.onGround && Math.abs(p.vx) > 0.02 ? Math.sin(p.animTime * 1.2) * r * 0.45 : 0;
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.2, -r * 0.35);
+    ctx.lineTo(-r * 0.22 - stride, -2);
+    ctx.moveTo(r * 0.2, -r * 0.35);
+    ctx.lineTo(r * 0.22 + stride, -2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   drawEnvironment(cx, cy, minDim) {
     this.drawDecorativeTracery(cx, cy, minDim * 0.46);
     this.drawSymmetryShards(cx, cy, minDim);
     this.drawFlywheel(cx, cy, minDim * 0.46);
     this.drawPlatforms();
+    this.drawPlayer(minDim);
   }
 
   render() {
