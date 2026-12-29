@@ -442,11 +442,12 @@ class Game {
     }
 
     // Continuous harmonic fluctuation + node power, governed below redline limit
-    // Level 2 increases difficulty with faster rotations & stronger wave fluctuations
+    // Level 2 increases difficulty gradually with pressure ramp (capped for fairness)
     const isLevel2 = this.level >= 2;
-    const freqScale = isLevel2 ? 1.55 : 1.0;
-    const ampScale = isLevel2 ? 1.45 : 1.0;
-    const baseSpeed = isLevel2 ? 0.58 : 0.4;
+    const pressure = isLevel2 ? Math.min(1.0, Math.max(0, (this.playTime - 10) / 60)) : 0;
+    const freqScale = isLevel2 ? 1.55 + pressure * 0.45 : 1.0;
+    const ampScale = isLevel2 ? 1.45 + pressure * 0.25 : 1.0;
+    const baseSpeed = isLevel2 ? 0.58 + pressure * 0.18 : 0.4;
 
     const wave =
       (Math.sin(this.elapsedTime * 1.1 * freqScale) * 0.22 +
@@ -499,9 +500,11 @@ class Game {
     }
 
     if (this.level !== 1) {
-      // Periodically trigger misaligned symmetry axes in Level 2+
+      // Periodically trigger misaligned symmetry axes in Level 2+, gradually faster with pressure
+      const pressure = Math.min(1.0, Math.max(0, (this.playTime - 10) / 60));
+      const calmInterval = 8.5 - pressure * 2.5; // 8.5s -> 6.0s min (fair)
       this.axisTimer += dt;
-      if (!this.axisMisaligned && this.axisTimer >= 8.5) {
+      if (!this.axisMisaligned && this.axisTimer >= calmInterval) {
         this.axisMisaligned = true;
         this.axisTimer = 0;
         this.axisAngle = (Math.random() < 0.5 ? 1 : -1) * (0.22 + Math.random() * 0.25);
