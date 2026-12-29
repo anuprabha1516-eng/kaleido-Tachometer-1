@@ -386,6 +386,11 @@ class Game {
 
     this.ui.btnContinue?.addEventListener('click', () => {
       this.level = 2;
+      this.playTime = 0;
+      this.level1SafeTimer = 0;
+      this.level1OverloadTimer = 0;
+      this.axisMisaligned = false;
+      this.axisTimer = 0;
       this.level1CompleteBanner = 3.2;
       this.setScreen('playing');
     });
@@ -432,7 +437,6 @@ class Game {
     this.axisAngle = 0;
     this.screenShake = 0;
     this.warningBeepTimer = 0;
-    this.sound = new SoundEngine();
     this.bursts = [];
     this.flywheel.angle = 0;
     this.flywheel.angularVelocity = 0.55;
