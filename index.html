@@ -8,7 +8,85 @@
 </head>
 <body>
   <div id="game-wrapper">
-    <canvas id="gameCanvas" aria-label="Kaleido Tachometer 2D Game Canvas"></canvas>
+    <div id="game-stage">
+      <canvas id="gameCanvas" aria-label="Kaleido Tachometer 2D Game Canvas"></canvas>
+
+      <!-- UI Overlay Layer -->
+      <div id="ui-layer">
+        <!-- Main Menu -->
+        <section id="main-menu" class="screen active" aria-label="Main Menu">
+          <div class="menu-card">
+            <div class="title-badge">PRISMATIC ARCADE</div>
+            <h1 class="game-title">
+              <span class="title-top">KALEIDO</span>
+              <span class="title-bottom">TACHOMETER</span>
+            </h1>
+            <p class="game-subtitle">Spin the light. Match the pulse. Chase the spectrum.</p>
+
+            <button id="btn-play" class="btn-play" type="button">
+              <span class="btn-play-icon" aria-hidden="true">▶</span>
+              <span>PLAY</span>
+            </button>
+
+            <nav class="nav-buttons" aria-label="Menu Navigation">
+              <button id="btn-howto" class="btn-nav" type="button">How to Play</button>
+              <button id="btn-scores" class="btn-nav" type="button">Scores</button>
+              <button id="btn-settings" class="btn-nav" type="button">Settings</button>
+            </nav>
+          </div>
+        </section>
+
+        <!-- Minimal In-Game HUD (Phase 2 placeholder for Phase 3) -->
+        <div id="game-hud" class="hud hidden">
+          <button id="btn-menu-back" class="btn-hud" type="button">← Menu</button>
+          <div class="hud-center-badge">READY FOR PHASE 3</div>
+          <button id="btn-sound-hud" class="btn-hud" type="button">Sound: On</button>
+        </div>
+
+        <!-- How to Play Panel -->
+        <section id="panel-howto" class="screen panel-screen" aria-label="How to Play">
+          <div class="panel-card">
+            <h2 class="panel-title">How to Play</h2>
+            <ul class="panel-list">
+              <li><span class="dot dot-cyan"></span>Watch the glowing tachometer ring and kaleidoscope pulse.</li>
+              <li><span class="dot dot-magenta"></span>Tap or press <strong>Space</strong> when the needle aligns with the target color.</li>
+              <li><span class="dot dot-amber"></span>Chain accurate hits to boost your multiplier and intensify the glow.</li>
+            </ul>
+            <button class="btn-nav btn-back" type="button" data-back="menu">← Back to Menu</button>
+          </div>
+        </section>
+
+        <!-- Scores Panel -->
+        <section id="panel-scores" class="screen panel-screen" aria-label="High Scores">
+          <div class="panel-card">
+            <h2 class="panel-title">High Scores</h2>
+            <div class="score-empty">
+              <p>No scores recorded yet.</p>
+              <p class="score-hint">Play a round once Phase 3 gameplay launches!</p>
+            </div>
+            <button class="btn-nav btn-back" type="button" data-back="menu">← Back to Menu</button>
+          </div>
+        </section>
+
+        <!-- Settings Panel -->
+        <section id="panel-settings" class="screen panel-screen" aria-label="Settings">
+          <div class="panel-card">
+            <h2 class="panel-title">Settings</h2>
+            <div class="settings-list">
+              <div class="setting-row">
+                <span>Sound Effects</span>
+                <button id="btn-toggle-sound" class="btn-toggle on" type="button">ON</button>
+              </div>
+              <div class="setting-row">
+                <span>Stained-Glass Glow</span>
+                <button id="btn-toggle-glow" class="btn-toggle on" type="button">HIGH</button>
+              </div>
+            </div>
+            <button class="btn-nav btn-back" type="button" data-back="menu">← Back to Menu</button>
+          </div>
+        </section>
+      </div>
+    </div>
   </div>
 
   <script src="game.js"></script>
