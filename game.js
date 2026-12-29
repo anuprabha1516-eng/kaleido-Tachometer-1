@@ -221,7 +221,10 @@ class Game {
       { x: 0.19, y: 0.43, w: 0.17, h: 0.032, color: '#2ef5a8', glow: '#16c79a' },
       { x: 0.81, y: 0.43, w: 0.17, h: 0.032, color: '#b54cff', glow: '#9d4edd' },
       // Upper crown platform
-      { x: 0.5, y: 0.22, w: 0.26, h: 0.032, color: '#6c63ff', glow: '#4cc9f0' },
+      { x: 0.5, y: 0.22, w: 0.26, h: 0.032, color: '#6c63ff', glow: '#4cc9f0', unstable: false },
+      // Unstable stained-glass floor tiles (collapse exactly 2.0s after stepped on)
+      { x: 0.36, y: 0.56, w: 0.11, h: 0.03, color: '#ff7a59', glow: '#ff2a55', unstable: true, triggered: false, collapseTimer: 2.0, collapsed: false, respawnTimer: 0 },
+      { x: 0.64, y: 0.56, w: 0.11, h: 0.03, color: '#ff7a59', glow: '#ff2a55', unstable: true, triggered: false, collapseTimer: 2.0, collapsed: false, respawnTimer: 0 },
     ];
 
     // Symmetry-shard mechanisms arranged in mirrored radial pairs
@@ -667,6 +670,7 @@ class Game {
     p.onGround = false;
     if (p.vy >= 0 && p.dropTimer <= 0) {
       for (const plat of this.platforms) {
+        if (plat.collapsed) continue;
         const halfW = plat.w / 2;
         const topY = plat.y - plat.h / 2;
         const withinX = p.x >= plat.x - halfW - 0.012 && p.x <= plat.x + halfW + 0.012;
@@ -674,7 +678,31 @@ class Game {
           p.y = topY;
           p.vy = 0;
           p.onGround = true;
+          if (plat.unstable && !plat.triggered) {
+            plat.triggered = true;
+            plat.collapseTimer = 2.0; // Exact 2-second collapse countdown
+          }
           break;
+        }
+      }
+    }
+
+    // Update unstable floor tiles (2s countdown -> collapse -> respawn)
+    for (const plat of this.platforms) {
+      if (!plat.unstable) continue;
+      if (plat.collapsed) {
+        plat.respawnTimer -= dt;
+        if (plat.respawnTimer <= 0) {
+          plat.collapsed = false;
+          plat.triggered = false;
+          plat.collapseTimer = 2.0;
+        }
+      } else if (plat.triggered) {
+        plat.collapseTimer -= dt;
+        if (plat.collapseTimer <= 0) {
+          plat.collapsed = true;
+          plat.respawnTimer = 4.5;
+          this.spawnBurst(plat.x * this.width, plat.y * this.height, '#ff7a59', 16);
         }
       }
     }
@@ -1223,29 +1251,37 @@ class Game {
     ctx.save();
 
     for (const p of this.platforms) {
+      if (p.collapsed) continue;
       const w = p.w * this.width;
       const h = p.h * this.height;
-      const x = p.x * this.width - w / 2;
-      const y = p.y * this.height - h / 2;
+      let shakeX = 0;
+      let shakeY = 0;
+      if (p.unstable && p.triggered) {
+        const urgency = 1 - Math.max(0, p.collapseTimer / 2.0);
+        shakeX = (Math.random() - 0.5) * (3 + urgency * 7);
+        shakeY = (Math.random() - 0.5) * (2 + urgency * 4);
+      }
+      const x = p.x * this.width - w / 2 + shakeX;
+      const y = p.y * this.height - h / 2 + shakeY;
       const r = h * 0.45;
 
       // Glowing stained-glass platform body
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, r);
       const grad = ctx.createLinearGradient(x, y, x, y + h);
-      grad.addColorStop(0, p.color);
+      grad.addColorStop(0, p.unstable && p.triggered ? '#ff2a55' : p.color);
       grad.addColorStop(1, 'rgba(18, 10, 38, 0.92)');
       ctx.fillStyle = grad;
       if (this.highGlow) {
-        ctx.shadowColor = p.glow;
-        ctx.shadowBlur = 18;
+        ctx.shadowColor = p.unstable && p.triggered ? '#ff2a55' : p.glow;
+        ctx.shadowBlur = p.unstable && p.triggered ? 24 : 18;
       }
       ctx.fill();
 
       // Dark lead frame border
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#090616';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = p.unstable && p.triggered ? '#ffd166' : '#090616';
+      ctx.lineWidth = p.unstable && p.triggered ? 2.5 : 3;
       ctx.stroke();
 
       // Inner bright bevel line
@@ -1266,6 +1302,13 @@ class Game {
         ctx.moveTo(dx, y + 2);
         ctx.lineTo(dx, y + h - 2);
         ctx.stroke();
+      }
+
+      // Countdown warning bar across triggered unstable floor tile
+      if (p.unstable && p.triggered) {
+        const ratio = Math.max(0, p.collapseTimer / 2.0);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(x + 4, y + h - 5, (w - 8) * ratio, 3);
       }
     }
 
