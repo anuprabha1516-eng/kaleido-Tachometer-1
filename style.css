@@ -435,6 +435,45 @@ body {
   to { opacity: 0.95; }
 }
 
+/* Guided Level 1 Hint Bar */
+.level-guide {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92%, 720px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(12, 9, 28, 0.78);
+  border: 1px solid rgba(34, 230, 255, 0.38);
+  backdrop-filter: blur(10px);
+  color: var(--text-soft);
+  font-size: 0.82rem;
+  z-index: 5;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 18px rgba(34, 230, 255, 0.18);
+  transition: opacity 0.3s ease;
+}
+
+.level-guide.hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.guide-badge {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #0b0618;
+  background: linear-gradient(90deg, #2ef5a8, #22e6ff);
+}
+
 .btn-hud {
   pointer-events: auto;
   padding: 8px 16px;

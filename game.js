@@ -105,6 +105,8 @@ class Game {
       hudRpm: document.querySelector('#hud-rpm .hud-value'),
       hudRedline: document.getElementById('hud-redline'),
       instabilityVignette: document.getElementById('instability-vignette'),
+      levelGuide: document.getElementById('level-guide'),
+      guideText: document.getElementById('guide-text'),
       btnToggleSound: document.getElementById('btn-toggle-sound'),
       btnToggleGlow: document.getElementById('btn-toggle-glow'),
     };
@@ -305,6 +307,7 @@ class Game {
     this.ui.panelScores?.classList.toggle('active', nextState === 'scores');
     this.ui.panelSettings?.classList.toggle('active', nextState === 'settings');
     this.ui.gameHud?.classList.toggle('hidden', nextState !== 'playing');
+    this.ui.levelGuide?.classList.toggle('hidden', nextState !== 'playing' || this.level > 1);
   }
 
   initParticles() {
@@ -397,8 +400,16 @@ class Game {
     this.flywheel.rpm = Math.min(CONFIG.safeMaxRpm, Math.max(12, Math.round(20 + this.flywheel.angularVelocity * 42)));
     this.flywheel.redlineWarning = this.flywheel.rpm >= CONFIG.redlineRpm * 0.85;
 
-    // Synchronized gear-ratio propagation from central master flywheel to connected aux flywheels
-    for (const aux of this.auxFlywheels) {
+    // Level 1 uses 2 manageable flywheels (central + left aux); Level 2+ unlocks all 3
+    const activeAuxCount = this.level === 1 ? 1 : this.auxFlywheels.length;
+
+    // Synchronized gear-ratio propagation from central master flywheel to active aux flywheels
+    for (let i = 0; i < this.auxFlywheels.length; i++) {
+      const aux = this.auxFlywheels[i];
+      if (i >= activeAuxCount) {
+        aux.rpm = 0;
+        continue;
+      }
       const coupledVel = this.flywheel.angularVelocity * aux.gearRatio;
       const maxAuxVel = (CONFIG.safeMaxRpm - 18) / 40;
       aux.angularVelocity = Math.min(maxAuxVel, coupledVel);
@@ -443,6 +454,22 @@ class Game {
       this.ui.hudRedline.classList.toggle('safe', !unstable);
     }
     this.ui.instabilityVignette?.classList.toggle('active', unstable);
+
+    // Guided Level 1 starter hint progression
+    if (this.ui.levelGuide && this.ui.guideText) {
+      if (this.level === 1) {
+        this.ui.levelGuide.classList.remove('hidden');
+        if (this.shardsCollected === 0) {
+          this.ui.guideText.innerHTML =
+            'Move with <strong>A/D</strong> or <strong>Arrows</strong>, jump with <strong>W/Up</strong>, and collect glowing shards.';
+        } else if (this.shardsCollected < 5) {
+          this.ui.guideText.innerHTML =
+            `Great! Click a node or press <strong>Space</strong> to tune the 2 flywheels (${this.shardsCollected}/5 shards to Level 2).`;
+        }
+      } else {
+        this.ui.levelGuide.classList.add('hidden');
+      }
+    }
   }
 
   spawnBurst(x, y, color, count = 12) {
@@ -905,7 +932,9 @@ class Game {
     const ctx = this.ctx;
     const baseR = minDim * 0.46 * 0.17;
 
-    for (const aux of this.auxFlywheels) {
+    const activeAuxCount = this.level === 1 ? 1 : this.auxFlywheels.length;
+    for (let i = 0; i < activeAuxCount; i++) {
+      const aux = this.auxFlywheels[i];
       const fx = cx + aux.xOffset * this.width;
       const fy = cy + aux.yOffset * this.height;
       const r = baseR;
