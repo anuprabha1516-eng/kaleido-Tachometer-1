@@ -10,6 +10,7 @@ const CONFIG = {
   particleCount: 42,
   redlineRpm: 120,
   safeMaxRpm: 118,
+  level1HoldDuration: 10.0,
 };
 
 const PHYSICS = {
@@ -58,6 +59,8 @@ class Game {
     this.score = 0;
     this.level = 1;
     this.playTime = 0;
+    this.level1SafeTimer = 0;
+    this.level1CompleteBanner = 0;
     this.bursts = [];
 
     this.lastTime = 0;
@@ -425,9 +428,38 @@ class Game {
     if (this.state === 'playing' && this.player) {
       this.playTime += dt;
       this.updatePlayer(dt);
+      this.updateLevelObjective(dt);
       this.updateHud();
     } else {
       this.ui.instabilityVignette?.classList.remove('active');
+    }
+  }
+
+  updateLevelObjective(dt) {
+    if (this.level1CompleteBanner > 0) {
+      this.level1CompleteBanner = Math.max(0, this.level1CompleteBanner - dt);
+    }
+
+    if (this.level !== 1) return;
+
+    const unstable =
+      this.flywheel.redlineWarning ||
+      this.auxFlywheels.some((a, i) => i < 1 && a.rpm >= CONFIG.redlineRpm * 0.85);
+
+    if (unstable) {
+      // Gently decay safe hold timer if flywheels enter redline warning
+      this.level1SafeTimer = Math.max(0, this.level1SafeTimer - dt * 1.5);
+    } else {
+      this.level1SafeTimer = Math.min(CONFIG.level1HoldDuration, this.level1SafeTimer + dt);
+    }
+
+    // Complete Level 1 when all flywheels remain below redline for the required duration
+    if (this.level1SafeTimer >= CONFIG.level1HoldDuration) {
+      this.level = 2;
+      this.score += 500;
+      this.level1CompleteBanner = 3.2;
+      this.spawnBurst(this.width / 2, this.height / 2, '#2ef5a8', 24);
+      this.spawnBurst(this.width / 2, this.height / 2, '#ffbe3b', 18);
     }
   }
 
@@ -455,17 +487,23 @@ class Game {
     }
     this.ui.instabilityVignette?.classList.toggle('active', unstable);
 
-    // Guided Level 1 starter hint progression
+    // Guided Level 1 starter hint & stability objective progress
     if (this.ui.levelGuide && this.ui.guideText) {
       if (this.level === 1) {
         this.ui.levelGuide.classList.remove('hidden');
-        if (this.shardsCollected === 0) {
+        const holdSec = this.level1SafeTimer.toFixed(1);
+        const goalSec = CONFIG.level1HoldDuration.toFixed(0);
+        if (unstable) {
           this.ui.guideText.innerHTML =
-            'Move with <strong>A/D</strong> or <strong>Arrows</strong>, jump with <strong>W/Up</strong>, and collect glowing shards.';
-        } else if (this.shardsCollected < 5) {
+            `<strong>Redline warning!</strong> Click a node or press <strong>Space</strong> to lower speed and stabilize (${holdSec}s / ${goalSec}s).`;
+        } else {
           this.ui.guideText.innerHTML =
-            `Great! Click a node or press <strong>Space</strong> to tune the 2 flywheels (${this.shardsCollected}/5 shards to Level 2).`;
+            `Keep all flywheels below redline! Safe hold: <strong>${holdSec}s / ${goalSec}s</strong> — adjust nodes to explore speeds.`;
         }
+      } else if (this.level1CompleteBanner > 0) {
+        this.ui.levelGuide.classList.remove('hidden');
+        this.ui.guideText.innerHTML =
+          `<strong>LEVEL 1 COMPLETE! +500 Score</strong> — Level 2 unlocked: all 3 connected flywheels active!`;
       } else {
         this.ui.levelGuide.classList.add('hidden');
       }
