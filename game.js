@@ -63,6 +63,9 @@ class Game {
     this.level1SafeTimer = 0;
     this.level1OverloadTimer = 0;
     this.level1CompleteBanner = 0;
+    this.axisMisaligned = false;
+    this.axisTimer = 0;
+    this.axisAngle = 0;
     this.bursts = [];
 
     this.lastTime = 0;
@@ -333,6 +336,9 @@ class Game {
     this.level1SafeTimer = 0;
     this.level1OverloadTimer = 0;
     this.level1CompleteBanner = 0;
+    this.axisMisaligned = false;
+    this.axisTimer = 0;
+    this.axisAngle = 0;
     this.bursts = [];
     this.flywheel.angle = 0;
     this.flywheel.angularVelocity = 0.55;
@@ -492,7 +498,21 @@ class Game {
       this.level1CompleteBanner = Math.max(0, this.level1CompleteBanner - dt);
     }
 
-    if (this.level !== 1) return;
+    if (this.level !== 1) {
+      // Periodically trigger misaligned symmetry axes in Level 2+
+      this.axisTimer += dt;
+      if (!this.axisMisaligned && this.axisTimer >= 8.5) {
+        this.axisMisaligned = true;
+        this.axisTimer = 0;
+        this.axisAngle = (Math.random() < 0.5 ? 1 : -1) * (0.22 + Math.random() * 0.25);
+        this.spawnBurst(this.width / 2, this.height / 2, '#ff3cac', 14);
+      } else if (this.axisMisaligned && this.axisTimer >= 6.0) {
+        this.axisMisaligned = false;
+        this.axisTimer = 0;
+        this.axisAngle = 0;
+      }
+      return;
+    }
 
     const unstable =
       this.flywheel.redlineWarning ||
@@ -601,10 +621,12 @@ class Game {
     const cy = this.height / 2;
 
     // Horizontal movement with smooth acceleration & ground/air friction
+    // Misaligned symmetry axis inverts left/right direction in Level 2+
     const friction = p.onGround ? PHYSICS.groundFriction : PHYSICS.airFriction;
     let moveDir = 0;
     if (this.keys.left) moveDir -= 1;
     if (this.keys.right) moveDir += 1;
+    if (this.axisMisaligned) moveDir *= -1;
 
     if (moveDir !== 0) {
       p.vx += moveDir * PHYSICS.moveAccel * dt;
@@ -1526,8 +1548,38 @@ class Game {
     ctx.restore();
   }
 
+  drawSymmetryAxis(cx, cy, minDim) {
+    if (!this.axisMisaligned) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(this.axisAngle);
+
+    ctx.beginPath();
+    ctx.moveTo(0, -minDim * 0.48);
+    ctx.lineTo(0, minDim * 0.48);
+    ctx.strokeStyle = '#ff3cac';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 8]);
+    ctx.lineDashOffset = -this.elapsedTime * 36;
+    if (this.highGlow) {
+      ctx.shadowColor = '#ff3cac';
+      ctx.shadowBlur = 18;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = '#ff7bc6';
+    ctx.textAlign = 'center';
+    ctx.font = '800 12px system-ui, sans-serif';
+    ctx.fillText('AXIS MISALIGNED (L/R INVERTED)', 0, -minDim * 0.42);
+    ctx.restore();
+  }
+
   drawEnvironment(cx, cy, minDim) {
     this.drawDecorativeTracery(cx, cy, minDim * 0.46);
+    this.drawSymmetryAxis(cx, cy, minDim);
     this.drawAuxFlywheels(cx, cy, minDim);
     this.drawControlNodes(cx, cy, minDim);
     this.drawSymmetryShards(cx, cy, minDim);
