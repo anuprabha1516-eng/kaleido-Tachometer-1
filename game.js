@@ -11,6 +11,7 @@ const CONFIG = {
   redlineRpm: 120,
   safeMaxRpm: 118,
   level1HoldDuration: 10.0,
+  level1MaxOverload: 3.5,
 };
 
 const PHYSICS = {
@@ -60,6 +61,7 @@ class Game {
     this.level = 1;
     this.playTime = 0;
     this.level1SafeTimer = 0;
+    this.level1OverloadTimer = 0;
     this.level1CompleteBanner = 0;
     this.bursts = [];
 
@@ -110,6 +112,15 @@ class Game {
       instabilityVignette: document.getElementById('instability-vignette'),
       levelGuide: document.getElementById('level-guide'),
       guideText: document.getElementById('guide-text'),
+      panelLevelComplete: document.getElementById('panel-level-complete'),
+      panelLevelFailed: document.getElementById('panel-level-failed'),
+      btnContinue: document.getElementById('btn-continue'),
+      btnReplayL1: document.getElementById('btn-replay-l1'),
+      btnRestartL1: document.getElementById('btn-restart-l1'),
+      lcStability: document.getElementById('lc-stability'),
+      lcShards: document.getElementById('lc-shards'),
+      lcTime: document.getElementById('lc-time'),
+      lcTotal: document.getElementById('lc-total'),
       btnToggleSound: document.getElementById('btn-toggle-sound'),
       btnToggleGlow: document.getElementById('btn-toggle-glow'),
     };
@@ -281,6 +292,15 @@ class Game {
       btn.addEventListener('click', () => this.setScreen('menu'));
     });
 
+    this.ui.btnContinue?.addEventListener('click', () => {
+      this.level = 2;
+      this.level1CompleteBanner = 3.2;
+      this.setScreen('playing');
+    });
+
+    this.ui.btnReplayL1?.addEventListener('click', () => this.restartLevel1());
+    this.ui.btnRestartL1?.addEventListener('click', () => this.restartLevel1());
+
     const toggleSound = () => {
       this.soundEnabled = !this.soundEnabled;
       if (this.ui.btnToggleSound) {
@@ -302,6 +322,24 @@ class Game {
     });
   }
 
+  restartLevel1() {
+    this.level = 1;
+    this.score = 0;
+    this.shardsCollected = 0;
+    this.playTime = 0;
+    this.level1SafeTimer = 0;
+    this.level1OverloadTimer = 0;
+    this.level1CompleteBanner = 0;
+    this.bursts = [];
+    this.flywheel.angle = 0;
+    this.flywheel.angularVelocity = 0.55;
+    this.flywheel.rpm = 43;
+    this.flywheel.redlineWarning = false;
+    this.initEnvironment();
+    this.initPlayer();
+    this.setScreen('playing');
+  }
+
   setScreen(nextState) {
     this.state = nextState;
 
@@ -309,6 +347,8 @@ class Game {
     this.ui.panelHowto?.classList.toggle('active', nextState === 'howto');
     this.ui.panelScores?.classList.toggle('active', nextState === 'scores');
     this.ui.panelSettings?.classList.toggle('active', nextState === 'settings');
+    this.ui.panelLevelComplete?.classList.toggle('active', nextState === 'levelComplete');
+    this.ui.panelLevelFailed?.classList.toggle('active', nextState === 'levelFailed');
     this.ui.gameHud?.classList.toggle('hidden', nextState !== 'playing');
     this.ui.levelGuide?.classList.toggle('hidden', nextState !== 'playing' || this.level > 1);
   }
@@ -447,19 +487,33 @@ class Game {
       this.auxFlywheels.some((a, i) => i < 1 && a.rpm >= CONFIG.redlineRpm * 0.85);
 
     if (unstable) {
-      // Gently decay safe hold timer if flywheels enter redline warning
+      // Gently decay safe hold timer and build overload timer
       this.level1SafeTimer = Math.max(0, this.level1SafeTimer - dt * 1.5);
+      this.level1OverloadTimer += dt;
+      if (this.level1OverloadTimer >= CONFIG.level1MaxOverload) {
+        this.setScreen('levelFailed');
+        return;
+      }
     } else {
+      this.level1OverloadTimer = Math.max(0, this.level1OverloadTimer - dt * 0.8);
       this.level1SafeTimer = Math.min(CONFIG.level1HoldDuration, this.level1SafeTimer + dt);
     }
 
     // Complete Level 1 when all flywheels remain below redline for the required duration
     if (this.level1SafeTimer >= CONFIG.level1HoldDuration) {
-      this.level = 2;
-      this.score += 500;
-      this.level1CompleteBanner = 3.2;
+      const stabilityBonus = 500;
+      const shardsBonus = this.shardsCollected * 100;
+      const timeBonus = Math.max(0, Math.round(300 - this.playTime * 5));
+      this.score += stabilityBonus + timeBonus;
+
+      if (this.ui.lcStability) this.ui.lcStability.textContent = `+${stabilityBonus}`;
+      if (this.ui.lcShards) this.ui.lcShards.textContent = `+${shardsBonus}`;
+      if (this.ui.lcTime) this.ui.lcTime.textContent = `+${timeBonus}`;
+      if (this.ui.lcTotal) this.ui.lcTotal.textContent = `${this.score}`;
+
       this.spawnBurst(this.width / 2, this.height / 2, '#2ef5a8', 24);
       this.spawnBurst(this.width / 2, this.height / 2, '#ffbe3b', 18);
+      this.setScreen('levelComplete');
     }
   }
 
