@@ -10,6 +10,22 @@ const CONFIG = {
   particleCount: 42,
 };
 
+const PHYSICS = {
+  moveAccel: 2.8,
+  maxSpeed: 0.46,
+  groundFriction: 11,
+  airFriction: 3.0,
+  gravity: 2.1,
+  maxFallSpeed: 1.35,
+  jumpImpulse: -0.94,
+  flywheelBoost: -0.82,
+  coyoteTime: 0.12,
+  boundLeft: 0.045,
+  boundRight: 0.955,
+  boundTop: 0.07,
+  boundBottom: 0.94,
+};
+
 const STAINED_GLASS_PALETTE = [
   '#ff3cac', // magenta
   '#ff7a59', // coral
@@ -36,6 +52,8 @@ class Game {
     this.state = 'menu'; // 'menu' | 'playing' | 'howto' | 'scores' | 'settings'
     this.soundEnabled = true;
     this.highGlow = true;
+    this.shardsCollected = 0;
+    this.bursts = [];
 
     this.lastTime = 0;
     this.elapsedTime = 0;
@@ -69,6 +87,7 @@ class Game {
       btnSettings: document.getElementById('btn-settings'),
       btnMenuBack: document.getElementById('btn-menu-back'),
       btnSoundHud: document.getElementById('btn-sound-hud'),
+      hudScore: document.getElementById('hud-score'),
       btnToggleSound: document.getElementById('btn-toggle-sound'),
       btnToggleGlow: document.getElementById('btn-toggle-glow'),
     };
@@ -100,7 +119,9 @@ class Game {
       radius: 0.028, // scaled relative to minDim
       facing: 1,     // 1 = right, -1 = left
       onGround: false,
+      coyoteTimer: 0,
       dropTimer: 0,
+      flywheelBoostCooldown: 0,
       animTime: 0,
       squashX: 1,
       squashY: 1,
@@ -158,6 +179,7 @@ class Game {
         color,
         pairId: i,
         side: 1,
+        cooldown: 0,
       });
       this.shards.push({
         baseAngle: -baseAngle,
@@ -167,6 +189,7 @@ class Game {
         color,
         pairId: i,
         side: -1,
+        cooldown: 0,
       });
     }
   }
@@ -293,68 +316,96 @@ class Game {
     }
   }
 
+  spawnBurst(x, y, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const speed = 60 + Math.random() * 140;
+      this.bursts.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+        size: 2.5 + Math.random() * 3.5,
+        color,
+      });
+    }
+  }
+
   updatePlayer(dt) {
     const p = this.player;
     const prevY = p.y;
+    const minDim = Math.min(this.width, this.height);
+    const cx = this.width / 2;
+    const cy = this.height / 2;
 
-    const moveAccel = 2.6;
-    const maxSpeed = 0.44;
-    const friction = p.onGround ? 10 : 3.2;
-    const gravity = 2.05;
-    const jumpImpulse = -0.92;
-
-    // Horizontal movement with smooth acceleration
+    // Horizontal movement with smooth acceleration & ground/air friction
+    const friction = p.onGround ? PHYSICS.groundFriction : PHYSICS.airFriction;
     let moveDir = 0;
     if (this.keys.left) moveDir -= 1;
     if (this.keys.right) moveDir += 1;
 
     if (moveDir !== 0) {
-      p.vx += moveDir * moveAccel * dt;
+      p.vx += moveDir * PHYSICS.moveAccel * dt;
       p.facing = moveDir;
     } else {
       p.vx -= p.vx * Math.min(1, friction * dt);
       if (Math.abs(p.vx) < 0.005) p.vx = 0;
     }
 
-    p.vx = Math.max(-maxSpeed, Math.min(maxSpeed, p.vx));
+    p.vx = Math.max(-PHYSICS.maxSpeed, Math.min(PHYSICS.maxSpeed, p.vx));
 
     // Drop through one-way platforms with S / Down
-    if (this.keys.down && p.onGround && p.y < 0.88) {
+    if (this.keys.down && p.onGround && p.y < PHYSICS.boundBottom - 0.02) {
       p.dropTimer = 0.18;
       p.onGround = false;
+      p.coyoteTimer = 0;
       p.vy = Math.max(p.vy, 0.16);
     }
     if (p.dropTimer > 0) p.dropTimer = Math.max(0, p.dropTimer - dt);
+    if (p.flywheelBoostCooldown > 0) p.flywheelBoostCooldown = Math.max(0, p.flywheelBoostCooldown - dt);
 
-    // Jump with W / Up / Space
-    if (this.keys.up && p.onGround) {
-      p.vy = jumpImpulse;
+    // Coyote time & jump impulse
+    if (p.onGround) {
+      p.coyoteTimer = PHYSICS.coyoteTime;
+    } else {
+      p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+    }
+
+    if (this.keys.up && p.coyoteTimer > 0) {
+      p.vy = PHYSICS.jumpImpulse;
       p.onGround = false;
+      p.coyoteTimer = 0;
       p.squashX = 0.78;
       p.squashY = 1.28;
     }
 
-    // Gravity
-    p.vy += gravity * dt;
+    // Gravity with terminal velocity clamp
+    p.vy += PHYSICS.gravity * dt;
     if (this.keys.down && !p.onGround) {
-      p.vy += gravity * 0.6 * dt;
+      p.vy += PHYSICS.gravity * 0.65 * dt;
     }
+    p.vy = Math.min(PHYSICS.maxFallSpeed, p.vy);
 
     // Apply velocity
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    // Keep inside horizontal arena bounds
-    const margin = 0.05;
-    if (p.x < margin) {
-      p.x = margin;
+    // Horizontal & top arena boundaries
+    if (p.x < PHYSICS.boundLeft) {
+      p.x = PHYSICS.boundLeft;
       p.vx = 0;
-    } else if (p.x > 1 - margin) {
-      p.x = 1 - margin;
+    } else if (p.x > PHYSICS.boundRight) {
+      p.x = PHYSICS.boundRight;
       p.vx = 0;
     }
+    if (p.y < PHYSICS.boundTop) {
+      p.y = PHYSICS.boundTop;
+      if (p.vy < 0) p.vy = 0;
+    }
 
-    // Platform collision (one-way from above)
+    // Platform collision (swept one-way from above)
     const wasOnGround = p.onGround;
     p.onGround = false;
     if (p.vy >= 0 && p.dropTimer <= 0) {
@@ -362,7 +413,7 @@ class Game {
         const halfW = plat.w / 2;
         const topY = plat.y - plat.h / 2;
         const withinX = p.x >= plat.x - halfW - 0.012 && p.x <= plat.x + halfW + 0.012;
-        if (withinX && prevY <= topY + 0.018 && p.y >= topY) {
+        if (withinX && prevY <= topY + 0.02 && p.y >= topY) {
           p.y = topY;
           p.vy = 0;
           p.onGround = true;
@@ -371,12 +422,63 @@ class Game {
       }
     }
 
-    // Floor safety boundary
-    const floorY = 0.94;
-    if (p.y >= floorY) {
-      p.y = floorY;
+    // Bottom arena floor boundary
+    if (p.y >= PHYSICS.boundBottom) {
+      p.y = PHYSICS.boundBottom;
       p.vy = 0;
       p.onGround = true;
+    }
+
+    // Player pixel center for object interactions
+    const playerRadiusPx = Math.max(12, minDim * p.radius);
+    const playerCx = p.x * this.width;
+    const playerCy = p.y * this.height - playerRadiusPx;
+
+    // Interact with orbiting symmetry-shards
+    for (const shard of this.shards) {
+      if (shard.cooldown > 0) {
+        shard.cooldown = Math.max(0, shard.cooldown - dt);
+        continue;
+      }
+      const sr = minDim * shard.orbitRadius;
+      const sx = cx + Math.cos(shard.baseAngle) * sr;
+      const sy = cy + Math.sin(shard.baseAngle) * sr;
+      const dist = Math.hypot(playerCx - sx, playerCy - sy);
+
+      if (dist < playerRadiusPx + shard.size * 1.15) {
+        shard.cooldown = 3.0;
+        this.shardsCollected += 1;
+        this.flywheel.angularVelocity = Math.min(2.6, this.flywheel.angularVelocity + 0.45);
+        this.spawnBurst(sx, sy, shard.color, 14);
+        if (this.ui.hudScore) {
+          this.ui.hudScore.textContent = `SHARDS: ${this.shardsCollected}`;
+        }
+      }
+    }
+
+    // Interact with central flywheel core for an upward boost
+    const wheelCoreR = minDim * 0.46 * 0.14;
+    const distToCore = Math.hypot(playerCx - cx, playerCy - cy);
+    if (distToCore < wheelCoreR + playerRadiusPx * 0.8 && p.flywheelBoostCooldown <= 0) {
+      p.vy = PHYSICS.flywheelBoost;
+      p.onGround = false;
+      p.coyoteTimer = 0;
+      p.flywheelBoostCooldown = 0.65;
+      p.squashX = 0.72;
+      p.squashY = 1.34;
+      this.flywheel.angularVelocity = Math.min(3.0, this.flywheel.angularVelocity + 0.6);
+      this.spawnBurst(cx, cy, '#ffbe3b', 16);
+    }
+
+    // Update burst particles
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const b = this.bursts[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.vx *= 0.94;
+      b.vy *= 0.94;
+      b.life -= dt;
+      if (b.life <= 0) this.bursts.splice(i, 1);
     }
 
     // Landing squash-and-stretch feedback
@@ -388,7 +490,7 @@ class Game {
     p.squashY += (1 - p.squashY) * Math.min(1, 14 * dt);
 
     // Animation phase
-    const speedRatio = Math.min(1, Math.abs(p.vx) / maxSpeed);
+    const speedRatio = Math.min(1, Math.abs(p.vx) / PHYSICS.maxSpeed);
     p.animTime += dt * (p.onGround ? 3 + speedRatio * 10 : 5);
 
     // Motion trail
@@ -683,8 +785,9 @@ class Game {
       ctx.stroke();
     }
 
-    // Draw crystal shards
+    // Draw crystal shards (dimmed while on cooldown after interaction)
     for (const shard of this.shards) {
+      if (shard.cooldown > 0) continue;
       const r = minDim * shard.orbitRadius;
       const sx = cx + Math.cos(shard.baseAngle) * r;
       const sy = cy + Math.sin(shard.baseAngle) * r;
@@ -892,12 +995,31 @@ class Game {
     ctx.restore();
   }
 
+  drawBursts() {
+    const ctx = this.ctx;
+    ctx.save();
+    for (const b of this.bursts) {
+      const alpha = Math.max(0, b.life / b.maxLife);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.size * alpha, 0, Math.PI * 2);
+      ctx.fillStyle = b.color;
+      ctx.globalAlpha = alpha;
+      if (this.highGlow) {
+        ctx.shadowColor = b.color;
+        ctx.shadowBlur = 12;
+      }
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   drawEnvironment(cx, cy, minDim) {
     this.drawDecorativeTracery(cx, cy, minDim * 0.46);
     this.drawSymmetryShards(cx, cy, minDim);
     this.drawFlywheel(cx, cy, minDim * 0.46);
     this.drawPlatforms();
     this.drawPlayer(minDim);
+    this.drawBursts();
   }
 
   render() {
