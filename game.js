@@ -55,6 +55,9 @@ class Game {
     this.soundEnabled = true;
     this.highGlow = true;
     this.shardsCollected = 0;
+    this.score = 0;
+    this.level = 1;
+    this.playTime = 0;
     this.bursts = [];
 
     this.lastTime = 0;
@@ -96,7 +99,12 @@ class Game {
       btnSettings: document.getElementById('btn-settings'),
       btnMenuBack: document.getElementById('btn-menu-back'),
       btnSoundHud: document.getElementById('btn-sound-hud'),
-      hudScore: document.getElementById('hud-score'),
+      hudScore: document.querySelector('#hud-score .hud-value'),
+      hudLevel: document.querySelector('#hud-level .hud-value'),
+      hudTimer: document.querySelector('#hud-timer .hud-value'),
+      hudRpm: document.querySelector('#hud-rpm .hud-value'),
+      hudRedline: document.getElementById('hud-redline'),
+      instabilityVignette: document.getElementById('instability-vignette'),
       btnToggleSound: document.getElementById('btn-toggle-sound'),
       btnToggleGlow: document.getElementById('btn-toggle-glow'),
     };
@@ -404,8 +412,37 @@ class Game {
     }
 
     if (this.state === 'playing' && this.player) {
+      this.playTime += dt;
       this.updatePlayer(dt);
+      this.updateHud();
+    } else {
+      this.ui.instabilityVignette?.classList.remove('active');
     }
+  }
+
+  updateHud() {
+    if (this.ui.hudScore) this.ui.hudScore.textContent = `${this.score}`;
+    if (this.ui.hudLevel) this.ui.hudLevel.textContent = `${this.level}`;
+    if (this.ui.hudTimer) {
+      const totalSec = Math.floor(this.playTime);
+      const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const secs = String(totalSec % 60).padStart(2, '0');
+      this.ui.hudTimer.textContent = `${mins}:${secs}`;
+    }
+    if (this.ui.hudRpm) {
+      this.ui.hudRpm.textContent = `${this.flywheel.rpm} / ${CONFIG.redlineRpm}`;
+    }
+
+    const unstable =
+      this.flywheel.redlineWarning ||
+      this.auxFlywheels.some((a) => a.rpm >= CONFIG.redlineRpm * 0.85);
+
+    if (this.ui.hudRedline) {
+      this.ui.hudRedline.textContent = unstable ? 'REDLINE!' : 'STABLE';
+      this.ui.hudRedline.classList.toggle('warning', unstable);
+      this.ui.hudRedline.classList.toggle('safe', !unstable);
+    }
+    this.ui.instabilityVignette?.classList.toggle('active', unstable);
   }
 
   spawnBurst(x, y, color, count = 12) {
@@ -540,11 +577,10 @@ class Game {
       if (dist < playerRadiusPx + shard.size * 1.15) {
         shard.cooldown = 3.0;
         this.shardsCollected += 1;
+        this.score += 100 * this.level;
+        this.level = 1 + Math.floor(this.shardsCollected / 5);
         this.flywheel.angularVelocity = Math.min(2.6, this.flywheel.angularVelocity + 0.45);
         this.spawnBurst(sx, sy, shard.color, 14);
-        if (this.ui.hudScore) {
-          this.ui.hudScore.textContent = `SHARDS: ${this.shardsCollected}`;
-        }
       }
     }
 

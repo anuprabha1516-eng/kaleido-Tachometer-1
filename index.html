@@ -36,12 +36,35 @@
           </div>
         </section>
 
-        <!-- Minimal In-Game HUD (Phase 2 placeholder for Phase 3) -->
+        <!-- In-Game HUD (Phase 9) -->
         <div id="game-hud" class="hud hidden">
-          <button id="btn-menu-back" class="btn-hud" type="button">← Menu</button>
-          <div id="hud-score" class="hud-center-badge">SHARDS: 0</div>
+          <div class="hud-group">
+            <button id="btn-menu-back" class="btn-hud" type="button">← Menu</button>
+            <div id="hud-score" class="hud-stat">
+              <span class="hud-label">SCORE</span>
+              <span class="hud-value">0</span>
+            </div>
+            <div id="hud-level" class="hud-stat">
+              <span class="hud-label">LVL</span>
+              <span class="hud-value">1</span>
+            </div>
+          </div>
+
+          <div class="hud-group hud-center">
+            <div id="hud-timer" class="hud-stat">
+              <span class="hud-label">TIME</span>
+              <span class="hud-value">00:00</span>
+            </div>
+            <div id="hud-rpm" class="hud-stat">
+              <span class="hud-label">RPM</span>
+              <span class="hud-value">0 / 120</span>
+            </div>
+            <div id="hud-redline" class="hud-redline safe">STABLE</div>
+          </div>
+
           <button id="btn-sound-hud" class="btn-hud" type="button">Sound: On</button>
         </div>
+        <div id="instability-vignette" class="instability-vignette" aria-hidden="true"></div>
 
         <!-- How to Play Panel -->
         <section id="panel-howto" class="screen panel-screen" aria-label="How to Play">

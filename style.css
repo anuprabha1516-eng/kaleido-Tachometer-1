@@ -338,22 +338,101 @@ body {
   box-shadow: 0 0 14px rgba(34, 230, 255, 0.5);
 }
 
-/* Minimal In-Game HUD */
+/* In-Game HUD (Phase 9) */
 .hud {
   position: absolute;
-  top: 14px;
-  left: 14px;
-  right: 14px;
+  top: 12px;
+  left: 12px;
+  right: 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
   pointer-events: none;
+  z-index: 5;
   transition: opacity 0.25s ease;
 }
 
 .hud.hidden {
   opacity: 0;
   visibility: hidden;
+}
+
+.hud-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(12, 9, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(8px);
+}
+
+.hud-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(200, 225, 255, 0.72);
+}
+
+.hud-value {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #f8f7ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-redline {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  border: 1px solid rgba(46, 245, 168, 0.5);
+  color: #2ef5a8;
+  background: rgba(12, 28, 24, 0.72);
+  transition: all 0.2s ease;
+}
+
+.hud-redline.warning {
+  color: #ff4d6d;
+  border-color: #ff2a55;
+  background: rgba(60, 8, 22, 0.85);
+  box-shadow: 0 0 18px rgba(255, 42, 85, 0.7);
+  animation: redlinePulse 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes redlinePulse {
+  from { transform: scale(1); filter: brightness(1); }
+  to { transform: scale(1.06); filter: brightness(1.25); }
+}
+
+.instability-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  box-shadow: inset 0 0 90px rgba(255, 34, 80, 0.68);
+  transition: opacity 0.25s ease;
+}
+
+.instability-vignette.active {
+  opacity: 1;
+  animation: vignettePulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes vignettePulse {
+  from { opacity: 0.45; }
+  to { opacity: 0.95; }
 }
 
 .btn-hud {
