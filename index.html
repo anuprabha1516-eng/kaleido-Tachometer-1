@@ -62,7 +62,10 @@
             <div id="hud-redline" class="hud-redline safe">STABLE</div>
           </div>
 
-          <button id="btn-sound-hud" class="btn-hud" type="button">Sound: On</button>
+          <div class="hud-group">
+            <button id="btn-pause" class="btn-hud" type="button">⏸ Pause</button>
+            <button id="btn-sound-hud" class="btn-hud" type="button">Sound: On</button>
+          </div>
         </div>
         <div id="instability-vignette" class="instability-vignette" aria-hidden="true"></div>
 
@@ -86,6 +89,21 @@
             <div class="nav-buttons">
               <button id="btn-continue" class="btn-play" style="margin-bottom: 0;" type="button">CONTINUE</button>
               <button id="btn-replay-l1" class="btn-nav" type="button">↻ Replay Level 1</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Pause Modal (Phase 20) -->
+        <section id="panel-pause" class="screen panel-screen" aria-label="Game Paused">
+          <div class="panel-card">
+            <h2 class="panel-title">Paused</h2>
+            <p class="game-subtitle">Take a breath — the flywheels are waiting.</p>
+            <div class="nav-buttons" style="flex-direction: column; align-items: center;">
+              <button id="btn-resume" class="btn-play" style="margin-bottom: 6px;" type="button">▶ RESUME</button>
+              <div class="nav-buttons">
+                <button id="btn-pause-restart" class="btn-nav" type="button">↻ Restart</button>
+                <button class="btn-nav" type="button" data-back="menu">← Main Menu</button>
+              </div>
             </div>
           </div>
         </section>

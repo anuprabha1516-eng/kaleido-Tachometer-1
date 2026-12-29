@@ -199,6 +199,10 @@ class Game {
       btnContinue: document.getElementById('btn-continue'),
       btnReplayL1: document.getElementById('btn-replay-l1'),
       btnRestartL1: document.getElementById('btn-restart-l1'),
+      panelPause: document.getElementById('panel-pause'),
+      btnPause: document.getElementById('btn-pause'),
+      btnResume: document.getElementById('btn-resume'),
+      btnPauseRestart: document.getElementById('btn-pause-restart'),
       lcTitle: document.getElementById('lc-title'),
       lcSubtitle: document.getElementById('lc-subtitle'),
       lfTitle: document.getElementById('lf-title'),
@@ -261,6 +265,11 @@ class Game {
       if (code === 'Space' && isDown && !event.repeat && this.state === 'playing') {
         this.activateControlNode(this.selectedNodeIndex);
         this.selectedNodeIndex = (this.selectedNodeIndex + 1) % this.controlNodes.length;
+      }
+
+      if ((code === 'Escape' || code === 'KeyP') && isDown && !event.repeat) {
+        if (this.state === 'playing') this.setScreen('paused');
+        else if (this.state === 'paused') this.setScreen('playing');
       }
     };
 
@@ -397,6 +406,9 @@ class Game {
 
     this.ui.btnReplayL1?.addEventListener('click', () => this.restartLevel1());
     this.ui.btnRestartL1?.addEventListener('click', () => this.restartLevel1());
+    this.ui.btnPause?.addEventListener('click', () => this.setScreen('paused'));
+    this.ui.btnResume?.addEventListener('click', () => this.setScreen('playing'));
+    this.ui.btnPauseRestart?.addEventListener('click', () => this.restartLevel1());
 
     const toggleSound = () => {
       this.soundEnabled = !this.soundEnabled;
@@ -463,6 +475,7 @@ class Game {
     this.ui.panelSettings?.classList.toggle('active', nextState === 'settings');
     this.ui.panelLevelComplete?.classList.toggle('active', nextState === 'levelComplete');
     this.ui.panelLevelFailed?.classList.toggle('active', nextState === 'levelFailed');
+    this.ui.panelPause?.classList.toggle('active', nextState === 'paused');
     this.ui.gameHud?.classList.toggle('hidden', nextState !== 'playing');
     this.ui.levelGuide?.classList.toggle('hidden', nextState !== 'playing' || this.level > 1);
   }
