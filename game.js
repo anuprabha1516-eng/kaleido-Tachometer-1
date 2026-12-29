@@ -11,7 +11,9 @@ const CONFIG = {
   redlineRpm: 120,
   safeMaxRpm: 118,
   level1HoldDuration: 10.0,
+  level2HoldDuration: 15.0,
   level1MaxOverload: 3.5,
+  levelTimeLimit: 90,
 };
 
 const PHYSICS = {
@@ -120,6 +122,10 @@ class Game {
       btnContinue: document.getElementById('btn-continue'),
       btnReplayL1: document.getElementById('btn-replay-l1'),
       btnRestartL1: document.getElementById('btn-restart-l1'),
+      lcTitle: document.getElementById('lc-title'),
+      lcSubtitle: document.getElementById('lc-subtitle'),
+      lfTitle: document.getElementById('lf-title'),
+      lfReason: document.getElementById('lf-reason'),
       lcStability: document.getElementById('lc-stability'),
       lcShards: document.getElementById('lc-shards'),
       lcTime: document.getElementById('lc-time'),
@@ -494,15 +500,52 @@ class Game {
     }
   }
 
+  triggerGameOver(reasonText) {
+    if (this.ui.lfTitle) this.ui.lfTitle.textContent = 'Game Over!';
+    if (this.ui.lfReason) this.ui.lfReason.textContent = reasonText;
+    this.setScreen('levelFailed');
+  }
+
   updateLevelObjective(dt) {
     if (this.level1CompleteBanner > 0) {
       this.level1CompleteBanner = Math.max(0, this.level1CompleteBanner - dt);
     }
 
+    // Lose condition 1: Timer expired
+    if (this.playTime >= CONFIG.levelTimeLimit) {
+      this.triggerGameOver('Time expired! Stabilize all flywheels before the timer runs out.');
+      return;
+    }
+
+    // Lose condition 2: Player fell into the void below the arena
+    if (this.player && this.player.y >= 1.05) {
+      this.triggerGameOver('You fell out of the Rose Window Arena!');
+      return;
+    }
+
+    const activeAuxCount = this.level === 1 ? 1 : this.auxFlywheels.length;
+    const unstable =
+      this.flywheel.redlineWarning ||
+      this.auxFlywheels.some((a, i) => i < activeAuxCount && a.rpm >= CONFIG.redlineRpm * 0.85);
+
+    if (unstable) {
+      this.level1SafeTimer = Math.max(0, this.level1SafeTimer - dt * 1.5);
+      this.level1OverloadTimer += dt;
+      // Lose condition 3: Flywheel overheated
+      if (this.level1OverloadTimer >= CONFIG.level1MaxOverload) {
+        this.triggerGameOver('A flywheel overheated past the redline limit!');
+        return;
+      }
+    } else {
+      this.level1OverloadTimer = Math.max(0, this.level1OverloadTimer - dt * 0.8);
+      const goal = this.level === 1 ? CONFIG.level1HoldDuration : CONFIG.level2HoldDuration;
+      this.level1SafeTimer = Math.min(goal, this.level1SafeTimer + dt);
+    }
+
     if (this.level !== 1) {
       // Periodically trigger misaligned symmetry axes in Level 2+, gradually faster with pressure
       const pressure = Math.min(1.0, Math.max(0, (this.playTime - 10) / 60));
-      const calmInterval = 8.5 - pressure * 2.5; // 8.5s -> 6.0s min (fair)
+      const calmInterval = 8.5 - pressure * 2.5;
       this.axisTimer += dt;
       if (!this.axisMisaligned && this.axisTimer >= calmInterval) {
         this.axisMisaligned = true;
@@ -514,24 +557,26 @@ class Game {
         this.axisTimer = 0;
         this.axisAngle = 0;
       }
-      return;
-    }
 
-    const unstable =
-      this.flywheel.redlineWarning ||
-      this.auxFlywheels.some((a, i) => i < 1 && a.rpm >= CONFIG.redlineRpm * 0.85);
+      // Victory condition for Level 2!
+      if (this.level1SafeTimer >= CONFIG.level2HoldDuration) {
+        const stabilityBonus = 1000;
+        const shardsBonus = this.shardsCollected * 100;
+        const timeBonus = Math.max(0, Math.round((CONFIG.levelTimeLimit - this.playTime) * 10));
+        this.score += stabilityBonus + timeBonus;
 
-    if (unstable) {
-      // Gently decay safe hold timer and build overload timer
-      this.level1SafeTimer = Math.max(0, this.level1SafeTimer - dt * 1.5);
-      this.level1OverloadTimer += dt;
-      if (this.level1OverloadTimer >= CONFIG.level1MaxOverload) {
-        this.setScreen('levelFailed');
-        return;
+        if (this.ui.lcTitle) this.ui.lcTitle.textContent = 'Victory! Arena Stabilized';
+        if (this.ui.lcSubtitle) this.ui.lcSubtitle.textContent = 'All 3 connected flywheels stayed safely below the redline!';
+        if (this.ui.lcStability) this.ui.lcStability.textContent = `+${stabilityBonus}`;
+        if (this.ui.lcShards) this.ui.lcShards.textContent = `+${shardsBonus}`;
+        if (this.ui.lcTime) this.ui.lcTime.textContent = `+${timeBonus}`;
+        if (this.ui.lcTotal) this.ui.lcTotal.textContent = `${this.score}`;
+
+        this.spawnBurst(this.width / 2, this.height / 2, '#2ef5a8', 28);
+        this.spawnBurst(this.width / 2, this.height / 2, '#ffbe3b', 22);
+        this.setScreen('levelComplete');
       }
-    } else {
-      this.level1OverloadTimer = Math.max(0, this.level1OverloadTimer - dt * 0.8);
-      this.level1SafeTimer = Math.min(CONFIG.level1HoldDuration, this.level1SafeTimer + dt);
+      return;
     }
 
     // Complete Level 1 when all flywheels remain below redline for the required duration
@@ -541,6 +586,8 @@ class Game {
       const timeBonus = Math.max(0, Math.round(300 - this.playTime * 5));
       this.score += stabilityBonus + timeBonus;
 
+      if (this.ui.lcTitle) this.ui.lcTitle.textContent = 'Level 1 Complete!';
+      if (this.ui.lcSubtitle) this.ui.lcSubtitle.textContent = 'All flywheels stayed safely below the redline.';
       if (this.ui.lcStability) this.ui.lcStability.textContent = `+${stabilityBonus}`;
       if (this.ui.lcShards) this.ui.lcShards.textContent = `+${shardsBonus}`;
       if (this.ui.lcTime) this.ui.lcTime.textContent = `+${timeBonus}`;

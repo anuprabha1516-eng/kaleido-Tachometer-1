@@ -72,11 +72,11 @@
           <span id="guide-text">Move with <strong>A/D</strong> or <strong>Arrows</strong>, jump with <strong>W/Up</strong>, and click nodes (or press <strong>Space</strong>) to tune the flywheels.</span>
         </div>
 
-        <!-- Level Complete Modal (Phase 12) -->
+        <!-- Level Complete / Victory Modal (Phase 12 & 17) -->
         <section id="panel-level-complete" class="screen panel-screen" aria-label="Level Complete">
           <div class="panel-card">
-            <h2 class="panel-title">Level 1 Complete!</h2>
-            <p class="game-subtitle">All flywheels stayed safely below the redline.</p>
+            <h2 id="lc-title" class="panel-title">Level 1 Complete!</h2>
+            <p id="lc-subtitle" class="game-subtitle">All flywheels stayed safely below the redline.</p>
             <div class="settings-list" style="margin-bottom: 18px;">
               <div class="setting-row"><span>Stability Bonus</span><strong id="lc-stability">+500</strong></div>
               <div class="setting-row"><span>Shards Bonus</span><strong id="lc-shards">+0</strong></div>
@@ -90,11 +90,11 @@
           </div>
         </section>
 
-        <!-- Level Failed Modal (Phase 12) -->
+        <!-- Level Failed / Game Over Modal (Phase 12 & 17) -->
         <section id="panel-level-failed" class="screen panel-screen" aria-label="Level Failed">
           <div class="panel-card">
-            <h2 class="panel-title" style="color: #ff4d6d; -webkit-text-fill-color: #ff4d6d;">System Overload!</h2>
-            <p class="game-subtitle">A flywheel remained unstable past the redline for too long.</p>
+            <h2 id="lf-title" class="panel-title" style="color: #ff4d6d; -webkit-text-fill-color: #ff4d6d;">System Overload!</h2>
+            <p id="lf-reason" class="game-subtitle">A flywheel remained unstable past the redline for too long.</p>
             <div class="nav-buttons">
               <button id="btn-restart-l1" class="btn-play" style="margin-bottom: 0;" type="button">↻ RESTART LEVEL 1</button>
               <button class="btn-nav" type="button" data-back="menu">← Main Menu</button>
