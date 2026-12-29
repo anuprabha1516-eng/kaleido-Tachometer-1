@@ -43,6 +43,80 @@ const STAINED_GLASS_PALETTE = [
   '#ff4d8d', // rose
 ];
 
+/**
+ * Lightweight Web Audio synthesizer for music, SFX & warnings (zero external assets)
+ */
+class SoundEngine {
+  constructor() {
+    this.ctx = null;
+    this.enabled = true;
+    this.musicTimer = null;
+    this.musicStep = 0;
+  }
+
+  unlock() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) this.ctx = new AudioCtx();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  tone(freq, duration = 0.14, type = 'sine', volume = 0.08, endFreq = null) {
+    if (!this.enabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  playJump() {
+    this.tone(240, 0.14, 'triangle', 0.08, 480);
+  }
+
+  playNode(level) {
+    const freqs = [220, 330, 440, 587];
+    this.tone(freqs[level % freqs.length], 0.18, 'sine', 0.09, freqs[level % freqs.length] * 1.15);
+  }
+
+  playShard() {
+    this.tone(523, 0.16, 'triangle', 0.09, 784);
+    setTimeout(() => this.tone(659, 0.18, 'sine', 0.06, 988), 55);
+  }
+
+  playWarning() {
+    this.tone(175, 0.16, 'sawtooth', 0.045, 130);
+  }
+
+  startMusic() {
+    if (this.musicTimer) return;
+    const notes = [261.63, 329.63, 392.0, 523.25, 392.0, 329.63, 293.66, 392.0];
+    this.musicTimer = setInterval(() => {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const f = notes[this.musicStep % notes.length];
+      this.tone(f * 0.5, 0.42, 'sine', 0.022);
+      this.musicStep += 1;
+    }, 520);
+  }
+
+  stopMusic() {
+    if (this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+}
+
 class Game {
   constructor(canvasId) {
     this.canvas = document.getElementById(canvasId);
@@ -68,6 +142,9 @@ class Game {
     this.axisMisaligned = false;
     this.axisTimer = 0;
     this.axisAngle = 0;
+    this.screenShake = 0;
+    this.warningBeepTimer = 0;
+    this.sound = new SoundEngine();
     this.bursts = [];
 
     this.lastTime = 0;
@@ -291,6 +368,9 @@ class Game {
     const ny = cy + Math.sin(node.angle) * (minDim * node.dist);
 
     this.spawnBurst(nx, ny, node.color, node.active ? 10 : 6);
+    this.screenShake = 4;
+    this.sound.unlock();
+    this.sound.playNode(node.level);
   }
 
   bindUI() {
@@ -315,6 +395,11 @@ class Game {
 
     const toggleSound = () => {
       this.soundEnabled = !this.soundEnabled;
+      this.sound.enabled = this.soundEnabled;
+      if (this.soundEnabled) {
+        this.sound.unlock();
+        this.sound.startMusic();
+      }
       if (this.ui.btnToggleSound) {
         this.ui.btnToggleSound.textContent = this.soundEnabled ? 'ON' : 'OFF';
         this.ui.btnToggleSound.classList.toggle('on', this.soundEnabled);
@@ -345,6 +430,9 @@ class Game {
     this.axisMisaligned = false;
     this.axisTimer = 0;
     this.axisAngle = 0;
+    this.screenShake = 0;
+    this.warningBeepTimer = 0;
+    this.sound = new SoundEngine();
     this.bursts = [];
     this.flywheel.angle = 0;
     this.flywheel.angularVelocity = 0.55;
@@ -357,6 +445,13 @@ class Game {
 
   setScreen(nextState) {
     this.state = nextState;
+
+    if (nextState === 'playing') {
+      this.sound.unlock();
+      this.sound.startMusic();
+    } else if (nextState === 'menu') {
+      this.sound.stopMusic();
+    }
 
     this.ui.mainMenu?.classList.toggle('active', nextState === 'menu');
     this.ui.panelHowto?.classList.toggle('active', nextState === 'howto');
@@ -529,6 +624,11 @@ class Game {
       this.auxFlywheels.some((a, i) => i < activeAuxCount && a.rpm >= CONFIG.redlineRpm * 0.85);
 
     if (unstable) {
+      this.warningBeepTimer -= dt;
+      if (this.warningBeepTimer <= 0) {
+        this.warningBeepTimer = 0.65;
+        this.sound.playWarning();
+      }
       this.level1SafeTimer = Math.max(0, this.level1SafeTimer - dt * 1.5);
       this.level1OverloadTimer += dt;
       // Lose condition 3: Flywheel overheated
@@ -711,6 +811,8 @@ class Game {
       p.coyoteTimer = 0;
       p.squashX = 0.78;
       p.squashY = 1.28;
+      this.sound.unlock();
+      this.sound.playJump();
     }
 
     // Gravity with terminal velocity clamp
@@ -809,6 +911,8 @@ class Game {
         this.level = 1 + Math.floor(this.shardsCollected / 5);
         this.flywheel.angularVelocity = Math.min(2.6, this.flywheel.angularVelocity + 0.45);
         this.spawnBurst(sx, sy, shard.color, 14);
+        this.screenShake = 5;
+        this.sound.playShard();
       }
     }
 
@@ -826,7 +930,8 @@ class Game {
       this.spawnBurst(cx, cy, '#ffbe3b', 16);
     }
 
-    // Update burst particles
+    // Update burst particles & decay micro screen-shake
+    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 22);
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       const b = this.bursts[i];
       b.x += b.vx * dt;
@@ -1666,7 +1771,15 @@ class Game {
 
     // When Play is clicked, render the single-screen rose window environment
     if (this.state === 'playing') {
+      ctx.save();
+      if (this.screenShake > 0.2) {
+        ctx.translate(
+          (Math.random() - 0.5) * this.screenShake,
+          (Math.random() - 0.5) * this.screenShake
+        );
+      }
       this.drawEnvironment(cx, cy, minDim);
+      ctx.restore();
     }
   }
 
