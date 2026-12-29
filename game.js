@@ -8,6 +8,8 @@ const CONFIG = {
   baseHeight: 720,
   backgroundColor: '#090616',
   particleCount: 42,
+  redlineRpm: 120,
+  safeMaxRpm: 118,
 };
 
 const PHYSICS = {
@@ -68,7 +70,12 @@ class Game {
       angle: 0,
       angularVelocity: 0.75,
       rpm: 0,
+      redlineWarning: false,
     };
+    this.auxFlywheels = [
+      { xOffset: -0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: -0.9, rpm: 0, color: '#22e6ff', direction: -1 },
+      { xOffset: 0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: 0.9, rpm: 0, color: '#ff3cac', direction: 1 },
+    ];
     this.keys = {
       left: false,
       right: false,
@@ -302,7 +309,12 @@ class Game {
       angle: 0,
       angularVelocity: 0.75,
       rpm: 0,
+      redlineWarning: false,
     };
+    this.auxFlywheels = [
+      { xOffset: -0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: -0.9, rpm: 0, color: '#22e6ff', direction: -1 },
+      { xOffset: 0.22, yOffset: 0.0, scale: 0.52, angle: 0, angularVelocity: 0.9, rpm: 0, color: '#ff3cac', direction: 1 },
+    ];
     this.keys = {
       left: false,
       right: false,
@@ -365,10 +377,27 @@ class Game {
       totalNodePower += node.level;
       if (node.pulse > 0) node.pulse = Math.max(0, node.pulse - dt * 2.2);
     }
-    const targetVel = 0.35 + totalNodePower * 0.28 + Math.sin(this.elapsedTime * 0.8) * 0.1;
-    this.flywheel.angularVelocity += (targetVel - this.flywheel.angularVelocity) * Math.min(1, dt * 4);
+
+    // Continuous harmonic fluctuation + node power, governed below redline limit
+    const wave = Math.sin(this.elapsedTime * 1.1) * 0.22 + Math.cos(this.elapsedTime * 0.45) * 0.14;
+    const rawTargetVel = 0.4 + totalNodePower * 0.16 + wave;
+    const maxSafeVel = (CONFIG.safeMaxRpm - 20) / 42;
+    const clampedTargetVel = Math.max(0.25, Math.min(maxSafeVel, rawTargetVel));
+
+    this.flywheel.angularVelocity += (clampedTargetVel - this.flywheel.angularVelocity) * Math.min(1, dt * 3.5);
     this.flywheel.angle += this.flywheel.angularVelocity * dt;
-    this.flywheel.rpm = Math.round(25 + this.flywheel.angularVelocity * 42);
+    this.flywheel.rpm = Math.min(CONFIG.safeMaxRpm, Math.max(12, Math.round(20 + this.flywheel.angularVelocity * 42)));
+    this.flywheel.redlineWarning = this.flywheel.rpm >= CONFIG.redlineRpm * 0.85;
+
+    // Update auxiliary counter-rotating flywheels linked to the main flywheel
+    for (let i = 0; i < this.auxFlywheels.length; i++) {
+      const aux = this.auxFlywheels[i];
+      const auxWave = Math.sin(this.elapsedTime * 1.5 + i * 1.7) * 0.18;
+      const auxTarget = Math.min(maxSafeVel, this.flywheel.angularVelocity * 0.92 + Math.abs(auxWave));
+      aux.angularVelocity += (auxTarget - aux.angularVelocity) * Math.min(1, dt * 4);
+      aux.angle += aux.angularVelocity * aux.direction * dt;
+      aux.rpm = Math.min(CONFIG.safeMaxRpm, Math.max(10, Math.round(18 + aux.angularVelocity * 40)));
+    }
 
     // Rotate symmetry-shard mechanisms
     for (const shard of this.shards) {
@@ -741,18 +770,29 @@ class Game {
     ctx.lineWidth = 8;
     ctx.stroke();
 
+    // Redline limit danger zone arc (top 15% of tachometer)
+    const redlineStart = -Math.PI * 0.8 + 0.85 * Math.PI * 1.6;
+    const redlineEnd = -Math.PI * 0.8 + Math.PI * 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, wheelR * 1.18, redlineStart, redlineEnd);
+    ctx.strokeStyle = this.flywheel.redlineWarning ? '#ff2a55' : 'rgba(255, 42, 85, 0.55)';
+    ctx.lineWidth = this.flywheel.redlineWarning ? 7 : 5;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    const rpmRatio = Math.min(1, this.flywheel.rpm / CONFIG.redlineRpm);
     const arcGrad = ctx.createLinearGradient(-wheelR, 0, wheelR, 0);
     arcGrad.addColorStop(0, '#22e6ff');
     arcGrad.addColorStop(0.5, '#ffbe3b');
     arcGrad.addColorStop(1, '#ff3cac');
     ctx.beginPath();
-    ctx.arc(0, 0, wheelR * 1.18, -Math.PI * 0.8, -Math.PI * 0.8 + (this.flywheel.rpm / 120) * Math.PI * 1.6);
-    ctx.strokeStyle = arcGrad;
+    ctx.arc(0, 0, wheelR * 1.18, -Math.PI * 0.8, -Math.PI * 0.8 + rpmRatio * Math.PI * 1.6);
+    ctx.strokeStyle = this.flywheel.redlineWarning ? '#ff2a55' : arcGrad;
     ctx.lineWidth = 5;
     ctx.lineCap = 'round';
     if (this.highGlow) {
-      ctx.shadowColor = '#ffbe3b';
-      ctx.shadowBlur = 16;
+      ctx.shadowColor = this.flywheel.redlineWarning ? '#ff2a55' : '#ffbe3b';
+      ctx.shadowBlur = this.flywheel.redlineWarning ? 22 : 16;
     }
     ctx.stroke();
     ctx.shadowBlur = 0;
@@ -814,16 +854,98 @@ class Game {
     ctx.stroke();
 
     // RPM readout inside hub
-    ctx.fillStyle = '#f8f7ff';
+    ctx.fillStyle = this.flywheel.redlineWarning ? '#ff7b93' : '#f8f7ff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `800 ${Math.max(11, Math.round(wheelR * 0.19))}px system-ui, sans-serif`;
-    ctx.fillText(`${this.flywheel.rpm}`, 0, -2);
+    ctx.fillText(`${this.flywheel.rpm}`, 0, -3);
     ctx.fillStyle = 'rgba(200, 235, 255, 0.75)';
-    ctx.font = `600 ${Math.max(8, Math.round(wheelR * 0.1))}px system-ui, sans-serif`;
-    ctx.fillText('RPM', 0, wheelR * 0.12);
+    ctx.font = `600 ${Math.max(8, Math.round(wheelR * 0.095))}px system-ui, sans-serif`;
+    ctx.fillText(`/${CONFIG.redlineRpm} RPM`, 0, wheelR * 0.12);
 
     ctx.restore();
+  }
+
+  drawAuxFlywheels(cx, cy, minDim) {
+    const ctx = this.ctx;
+    const baseR = minDim * 0.46 * 0.17;
+
+    for (const aux of this.auxFlywheels) {
+      const fx = cx + aux.xOffset * this.width;
+      const fy = cy + aux.yOffset * this.height;
+      const r = baseR;
+
+      ctx.save();
+      ctx.translate(fx, fy);
+
+      // Subtle connecting beam to central flywheel
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(fx, fy);
+      ctx.strokeStyle = aux.color;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(aux.angle);
+
+      // Mini gear teeth
+      const teeth = 10;
+      for (let i = 0; i < teeth; i++) {
+        ctx.save();
+        ctx.rotate((i / teeth) * Math.PI * 2);
+        ctx.fillStyle = aux.color;
+        ctx.globalAlpha = 0.75;
+        ctx.fillRect(r - 3, -3.5, 8, 7);
+        ctx.restore();
+      }
+
+      // Rim
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(12, 9, 28, 0.8)';
+      ctx.fill();
+      ctx.strokeStyle = aux.color;
+      ctx.lineWidth = 3;
+      if (this.highGlow) {
+        ctx.shadowColor = aux.color;
+        ctx.shadowBlur = 12;
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Cross spokes
+      for (let s = 0; s < 4; s++) {
+        ctx.save();
+        ctx.rotate((s / 4) * Math.PI * 2);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(r * 0.9, 0);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+
+      // Rotation speed readout
+      ctx.save();
+      ctx.fillStyle = '#f8f7ff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${Math.max(9, Math.round(r * 0.34))}px system-ui, sans-serif`;
+      ctx.fillText(`${aux.rpm}`, fx, fy - 2);
+      ctx.fillStyle = 'rgba(220, 230, 255, 0.7)';
+      ctx.font = `600 ${Math.max(7, Math.round(r * 0.2))}px system-ui, sans-serif`;
+      ctx.fillText('RPM', fx, fy + r * 0.32);
+      ctx.restore();
+    }
   }
 
   drawSymmetryShards(cx, cy, minDim) {
@@ -1166,6 +1288,7 @@ class Game {
 
   drawEnvironment(cx, cy, minDim) {
     this.drawDecorativeTracery(cx, cy, minDim * 0.46);
+    this.drawAuxFlywheels(cx, cy, minDim);
     this.drawControlNodes(cx, cy, minDim);
     this.drawSymmetryShards(cx, cy, minDim);
     this.drawFlywheel(cx, cy, minDim * 0.46);
