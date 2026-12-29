@@ -42,6 +42,13 @@ class Game {
     this.rafId = null;
 
     this.particles = [];
+    this.platforms = [];
+    this.shards = [];
+    this.flywheel = {
+      angle: 0,
+      angularVelocity: 0.75,
+      rpm: 0,
+    };
 
     this.ui = {
       mainMenu: document.getElementById('main-menu'),
@@ -66,12 +73,55 @@ class Game {
   init() {
     this.handleResize();
     this.initParticles();
+    this.initEnvironment();
     this.bindUI();
     this.setScreen('menu');
 
     window.addEventListener('resize', this.handleResize);
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  initEnvironment() {
+    // Symmetric stained-glass platforms (normalized coordinates 0..1)
+    this.platforms = [
+      // Lower central grand altar platform
+      { x: 0.5, y: 0.84, w: 0.42, h: 0.042, color: '#ffbe3b', glow: '#ff9f1c' },
+      // Mid-lower mirrored side platforms
+      { x: 0.22, y: 0.68, w: 0.2, h: 0.036, color: '#22e6ff', glow: '#00b4d8' },
+      { x: 0.78, y: 0.68, w: 0.2, h: 0.036, color: '#ff3cac', glow: '#ff4d8d' },
+      // Mid-upper mirrored side platforms
+      { x: 0.19, y: 0.43, w: 0.17, h: 0.032, color: '#2ef5a8', glow: '#16c79a' },
+      { x: 0.81, y: 0.43, w: 0.17, h: 0.032, color: '#b54cff', glow: '#9d4edd' },
+      // Upper crown platform
+      { x: 0.5, y: 0.22, w: 0.26, h: 0.032, color: '#6c63ff', glow: '#4cc9f0' },
+    ];
+
+    // Symmetry-shard mechanisms arranged in mirrored radial pairs
+    this.shards = [];
+    const pairs = 4;
+    for (let i = 0; i < pairs; i++) {
+      const baseAngle = (i / pairs) * Math.PI * 2;
+      const color = STAINED_GLASS_PALETTE[(i * 2) % STAINED_GLASS_PALETTE.length];
+      this.shards.push({
+        baseAngle,
+        orbitRadius: 0.31 + (i % 2) * 0.06,
+        speed: i % 2 === 0 ? 0.32 : -0.26,
+        size: 16,
+        color,
+        pairId: i,
+        side: 1,
+      });
+      this.shards.push({
+        baseAngle: -baseAngle,
+        orbitRadius: 0.31 + (i % 2) * 0.06,
+        speed: i % 2 === 0 ? -0.32 : 0.26,
+        size: 16,
+        color,
+        pairId: i,
+        side: -1,
+      });
+    }
   }
 
   bindUI() {
@@ -118,6 +168,13 @@ class Game {
 
   initParticles() {
     this.particles = [];
+    this.platforms = [];
+    this.shards = [];
+    this.flywheel = {
+      angle: 0,
+      angularVelocity: 0.75,
+      rpm: 0,
+    };
     for (let i = 0; i < CONFIG.particleCount; i++) {
       this.particles.push({
         angle: Math.random() * Math.PI * 2,
@@ -165,6 +222,16 @@ class Game {
 
     for (const p of this.particles) {
       p.angle += p.speed * dt;
+    }
+
+    // Smoothly animate flywheel & RPM indicator
+    this.flywheel.angularVelocity = 0.75 + Math.sin(this.elapsedTime * 0.8) * 0.4;
+    this.flywheel.angle += this.flywheel.angularVelocity * dt;
+    this.flywheel.rpm = Math.round(45 + (this.flywheel.angularVelocity + 0.5) * 38);
+
+    // Rotate symmetry-shard mechanisms
+    for (const shard of this.shards) {
+      shard.baseAngle += shard.speed * dt;
     }
   }
 
@@ -268,72 +335,301 @@ class Game {
     ctx.restore();
   }
 
-  drawPlayPreview(cx, cy, radius) {
+  drawDecorativeTracery(cx, cy, radius) {
     const ctx = this.ctx;
-    const t = this.elapsedTime;
-    const needleAngle = -Math.PI * 0.8 + Math.sin(t * 1.6) * Math.PI * 0.75;
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Outer circular stone-and-lead frame
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.94, 0, Math.PI * 2);
+    ctx.strokeStyle = '#070412';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+
+    // Ornate Gothic petal arches around the perimeter
+    const petals = 12;
+    for (let i = 0; i < petals; i++) {
+      const angle = (i / petals) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(angle);
+
+      ctx.beginPath();
+      ctx.moveTo(radius * 0.58, 0);
+      ctx.quadraticCurveTo(radius * 0.78, -radius * 0.14, radius * 0.92, 0);
+      ctx.quadraticCurveTo(radius * 0.78, radius * 0.14, radius * 0.58, 0);
+      ctx.closePath();
+
+      const color = STAINED_GLASS_PALETTE[i % STAINED_GLASS_PALETTE.length];
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.14;
+      ctx.fill();
+
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = '#090616';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Thin luminous highlight inside each petal
+      ctx.globalAlpha = this.highGlow ? 0.35 : 0.18;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // Subtle vertical light shafts
+    ctx.save();
+    ctx.globalAlpha = this.highGlow ? 0.08 : 0.04;
+    const beamGrad = ctx.createLinearGradient(0, -radius, 0, radius);
+    beamGrad.addColorStop(0, '#22e6ff');
+    beamGrad.addColorStop(0.5, '#ffbe3b');
+    beamGrad.addColorStop(1, '#ff3cac');
+    ctx.fillStyle = beamGrad;
+    ctx.fillRect(-radius * 0.12, -radius, radius * 0.24, radius * 2);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  drawFlywheel(cx, cy, radius) {
+    const ctx = this.ctx;
+    const wheelR = radius * 0.34;
+    const teeth = 16;
 
     ctx.save();
     ctx.translate(cx, cy);
 
-    // Outer tachometer arc
+    // Outer tachometer ring glow
     ctx.beginPath();
-    ctx.arc(0, 0, radius, Math.PI * 0.75, Math.PI * 2.25);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 14;
-    ctx.lineCap = 'round';
+    ctx.arc(0, 0, wheelR * 1.18, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 8;
     ctx.stroke();
 
-    // Glowing spectrum arc
-    const arcGrad = ctx.createLinearGradient(-radius, 0, radius, 0);
+    const arcGrad = ctx.createLinearGradient(-wheelR, 0, wheelR, 0);
     arcGrad.addColorStop(0, '#22e6ff');
     arcGrad.addColorStop(0.5, '#ffbe3b');
     arcGrad.addColorStop(1, '#ff3cac');
-
     ctx.beginPath();
-    ctx.arc(0, 0, radius, Math.PI * 0.75, Math.PI * 1.75 + Math.sin(t * 1.6) * 0.45);
+    ctx.arc(0, 0, wheelR * 1.18, -Math.PI * 0.8, -Math.PI * 0.8 + (this.flywheel.rpm / 120) * Math.PI * 1.6);
     ctx.strokeStyle = arcGrad;
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 5;
     ctx.lineCap = 'round';
     if (this.highGlow) {
-      ctx.shadowColor = '#ff3cac';
-      ctx.shadowBlur = 20;
+      ctx.shadowColor = '#ffbe3b';
+      ctx.shadowBlur = 16;
     }
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Animated tachometer needle
+    // Rotating gear flywheel
     ctx.save();
-    ctx.rotate(needleAngle);
-    ctx.beginPath();
-    ctx.moveTo(-14, 0);
-    ctx.lineTo(radius - 14, 0);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    if (this.highGlow) {
-      ctx.shadowColor = '#22e6ff';
-      ctx.shadowBlur = 16;
+    ctx.rotate(this.flywheel.angle);
+
+    // Gear teeth
+    for (let i = 0; i < teeth; i++) {
+      const a = (i / teeth) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillStyle = '#c89b3c';
+      ctx.strokeStyle = '#090616';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(wheelR - 4, -6, 13, 12);
+      ctx.strokeRect(wheelR - 4, -6, 13, 12);
+      ctx.restore();
     }
+
+    // Brass rim
+    ctx.beginPath();
+    ctx.arc(0, 0, wheelR, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(18, 12, 34, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = '#ffbe3b';
+    ctx.lineWidth = 6;
     ctx.stroke();
+
+    // Inner stained-glass spokes
+    const spokes = 6;
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(wheelR * 0.92, 0);
+      ctx.strokeStyle = STAINED_GLASS_PALETTE[i % STAINED_GLASS_PALETTE.length];
+      ctx.lineWidth = 4;
+      if (this.highGlow) {
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = 10;
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.restore();
 
     // Center hub
     ctx.beginPath();
-    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.arc(0, 0, wheelR * 0.24, 0, Math.PI * 2);
     ctx.fillStyle = '#0d0920';
     ctx.fill();
-    ctx.strokeStyle = '#ffbe3b';
+    ctx.strokeStyle = '#22e6ff';
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Caption
+    // RPM readout inside hub
     ctx.fillStyle = '#f8f7ff';
     ctx.textAlign = 'center';
-    ctx.font = `700 ${Math.round(radius * 0.14)}px system-ui, sans-serif`;
-    ctx.fillText('TACHOMETER ARENA', 0, radius * 0.56);
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 ${Math.max(11, Math.round(wheelR * 0.19))}px system-ui, sans-serif`;
+    ctx.fillText(`${this.flywheel.rpm}`, 0, -2);
+    ctx.fillStyle = 'rgba(200, 235, 255, 0.75)';
+    ctx.font = `600 ${Math.max(8, Math.round(wheelR * 0.1))}px system-ui, sans-serif`;
+    ctx.fillText('RPM', 0, wheelR * 0.12);
 
     ctx.restore();
+  }
+
+  drawSymmetryShards(cx, cy, minDim) {
+    const ctx = this.ctx;
+    ctx.save();
+
+    // Connect mirrored shard pairs with luminous symmetry lines
+    for (let i = 0; i < this.shards.length; i += 2) {
+      const a = this.shards[i];
+      const b = this.shards[i + 1];
+      const ax = cx + Math.cos(a.baseAngle) * (minDim * a.orbitRadius);
+      const ay = cy + Math.sin(a.baseAngle) * (minDim * a.orbitRadius);
+      const bx = cx + Math.cos(b.baseAngle) * (minDim * b.orbitRadius);
+      const by = cy + Math.sin(b.baseAngle) * (minDim * b.orbitRadius);
+
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(bx, by);
+      ctx.strokeStyle = a.color;
+      ctx.globalAlpha = this.highGlow ? 0.24 : 0.12;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Draw crystal shards
+    for (const shard of this.shards) {
+      const r = minDim * shard.orbitRadius;
+      const sx = cx + Math.cos(shard.baseAngle) * r;
+      const sy = cy + Math.sin(shard.baseAngle) * r;
+      const pulse = 0.88 + 0.18 * Math.sin(this.elapsedTime * 3 + shard.pairId);
+      const s = shard.size * pulse;
+
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(shard.baseAngle + Math.PI / 2);
+
+      // Diamond crystal shard
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.2);
+      ctx.lineTo(s * 0.65, 0);
+      ctx.lineTo(0, s * 1.2);
+      ctx.lineTo(-s * 0.65, 0);
+      ctx.closePath();
+
+      ctx.globalAlpha = 0.88;
+      ctx.fillStyle = shard.color;
+      if (this.highGlow) {
+        ctx.shadowColor = shard.color;
+        ctx.shadowBlur = 18;
+      }
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Inner facet highlight
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.65);
+      ctx.lineTo(s * 0.28, 0);
+      ctx.lineTo(0, s * 0.65);
+      ctx.lineTo(-s * 0.28, 0);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  drawPlatforms() {
+    const ctx = this.ctx;
+    ctx.save();
+
+    for (const p of this.platforms) {
+      const w = p.w * this.width;
+      const h = p.h * this.height;
+      const x = p.x * this.width - w / 2;
+      const y = p.y * this.height - h / 2;
+      const r = h * 0.45;
+
+      // Glowing stained-glass platform body
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, r);
+      const grad = ctx.createLinearGradient(x, y, x, y + h);
+      grad.addColorStop(0, p.color);
+      grad.addColorStop(1, 'rgba(18, 10, 38, 0.92)');
+      ctx.fillStyle = grad;
+      if (this.highGlow) {
+        ctx.shadowColor = p.glow;
+        ctx.shadowBlur = 18;
+      }
+      ctx.fill();
+
+      // Dark lead frame border
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#090616';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Inner bright bevel line
+      ctx.beginPath();
+      ctx.moveTo(x + r, y + 3);
+      ctx.lineTo(x + w - r, y + 3);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Decorative vertical glass dividers inside platform
+      const cells = 4;
+      ctx.strokeStyle = 'rgba(9, 6, 22, 0.7)';
+      ctx.lineWidth = 2;
+      for (let i = 1; i < cells; i++) {
+        const dx = x + (w / cells) * i;
+        ctx.beginPath();
+        ctx.moveTo(dx, y + 2);
+        ctx.lineTo(dx, y + h - 2);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  drawEnvironment(cx, cy, minDim) {
+    this.drawDecorativeTracery(cx, cy, minDim * 0.46);
+    this.drawSymmetryShards(cx, cy, minDim);
+    this.drawFlywheel(cx, cy, minDim * 0.46);
+    this.drawPlatforms();
   }
 
   render() {
@@ -361,9 +657,9 @@ class Game {
     // Floating prism particles
     this.drawParticles(cx, cy, maxDim);
 
-    // When Play is clicked, show the tachometer preview arena
+    // When Play is clicked, render the single-screen rose window environment
     if (this.state === 'playing') {
-      this.drawPlayPreview(cx, cy, minDim * 0.34);
+      this.drawEnvironment(cx, cy, minDim);
     }
   }
 
