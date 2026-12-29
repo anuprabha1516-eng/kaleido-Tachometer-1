@@ -433,8 +433,17 @@ class Game {
     }
 
     // Continuous harmonic fluctuation + node power, governed below redline limit
-    const wave = Math.sin(this.elapsedTime * 1.1) * 0.22 + Math.cos(this.elapsedTime * 0.45) * 0.14;
-    const rawTargetVel = 0.4 + totalNodePower * 0.16 + wave;
+    // Level 2 increases difficulty with faster rotations & stronger wave fluctuations
+    const isLevel2 = this.level >= 2;
+    const freqScale = isLevel2 ? 1.55 : 1.0;
+    const ampScale = isLevel2 ? 1.45 : 1.0;
+    const baseSpeed = isLevel2 ? 0.58 : 0.4;
+
+    const wave =
+      (Math.sin(this.elapsedTime * 1.1 * freqScale) * 0.22 +
+        Math.cos(this.elapsedTime * 0.45 * freqScale) * 0.14) *
+      ampScale;
+    const rawTargetVel = baseSpeed + totalNodePower * (isLevel2 ? 0.2 : 0.16) + wave;
     const maxSafeVel = (CONFIG.safeMaxRpm - 20) / 42;
     const clampedTargetVel = Math.max(0.25, Math.min(maxSafeVel, rawTargetVel));
 
@@ -1023,6 +1032,26 @@ class Game {
   drawAuxFlywheels(cx, cy, minDim) {
     const ctx = this.ctx;
     const baseR = minDim * 0.46 * 0.17;
+
+    // Cross-link mechanism arc between AUX-L and AUX-R in Level 2+
+    if (this.level >= 2 && this.auxFlywheels.length >= 2) {
+      const lx = cx + this.auxFlywheels[0].xOffset * this.width;
+      const ly = cy + this.auxFlywheels[0].yOffset * this.height;
+      const rx = cx + this.auxFlywheels[1].xOffset * this.width;
+      const ry = cy + this.auxFlywheels[1].yOffset * this.height;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.quadraticCurveTo(cx, cy - minDim * 0.26, rx, ry);
+      ctx.strokeStyle = 'rgba(255, 190, 59, 0.35)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 6]);
+      ctx.lineDashOffset = -this.flywheel.angle * 22;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
 
     const activeAuxCount = this.level === 1 ? 1 : this.auxFlywheels.length;
     for (let i = 0; i < activeAuxCount; i++) {
